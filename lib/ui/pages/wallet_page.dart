@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../common.dart';
 import '../remote_common.dart';
+import '../widgets/google_login_gate.dart';
 
 class WalletPage extends StatefulWidget {
   const WalletPage({super.key, required this.args, this.active = true});
@@ -79,6 +80,15 @@ class _WalletPageState extends State<WalletPage> {
   @override
   Widget build(BuildContext context) {
     final service = widget.args.service;
+    if (service.isGuestMode) {
+      return GoogleLoginGateCard(
+        service: service,
+        icon: Icons.account_balance_wallet_rounded,
+        title: 'Dompet QPark & Bayar Nanti',
+        description:
+            'Masuk dengan akun Google untuk mengakses Dompet QPark, Top Up, riwayat mutasi, dan fasilitas Bayar Nanti (limit Rp25.000).',
+      );
+    }
     final txs = service.walletTransactions;
     final unpaidBills = service.postpaidBills
         .where((b) => b['status'] == 'UNPAID')

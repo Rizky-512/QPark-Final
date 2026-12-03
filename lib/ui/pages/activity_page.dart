@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../remote_common.dart';
+import '../widgets/google_login_gate.dart';
 import 'payment_page.dart';
 import 'remote_history_page.dart';
 
@@ -32,6 +33,15 @@ class _ActivityPageState extends State<ActivityPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.args.service.isGuestMode) {
+      return GoogleLoginGateCard(
+        service: widget.args.service,
+        icon: Icons.receipt_long_rounded,
+        title: 'Aktivitas, Auto-Tiket & Bukti PDF',
+        description:
+            'Masuk dengan akun Google untuk menerima Auto-Tiket parkir, membayar tagihan, dan mengunduh bukti transaksi PDF.',
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

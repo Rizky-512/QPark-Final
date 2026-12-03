@@ -8,6 +8,7 @@ import '../../logic/remote_service.dart';
 import '../common.dart';
 import '../remote_common.dart';
 import '../widgets/customer_ticket_details.dart';
+import '../widgets/google_login_gate.dart';
 import '../widgets/vehicle_gallery.dart';
 
 Future<void> showVehicleEditorDialog(
@@ -16,77 +17,15 @@ Future<void> showVehicleEditorDialog(
   String? old,
   bool defaultEv = false,
 }) async {
-  if (service.requiresGoogleForVehicles) {
-    final signedIn = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        var signingIn = false;
-        String? authError;
-        return StatefulBuilder(
-          builder: (context, setDialog) => AlertDialog(
-            title: const Text('Login Google 1× untuk Klaim Nopol'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'Masuk dengan akun Google untuk mendaftarkan kendaraan Anda (maks. 2 Mobil & 2 Motor). Nopol yang terdaftar tidak dapat didaftarkan ulang oleh akun lain dan tiket parkir akan otomatis muncul saat masuk.',
-                ),
-                if (authError != null) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    authError!,
-                    style: const TextStyle(
-                      color: AppColors.danger,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: signingIn
-                    ? null
-                    : () => Navigator.pop(dialogContext, false),
-                child: const Text('Nanti saja'),
-              ),
-              FilledButton.icon(
-                key: const Key('vehicle-google-login'),
-                onPressed: signingIn
-                    ? null
-                    : () async {
-                        setDialog(() {
-                          signingIn = true;
-                          authError = null;
-                        });
-                        try {
-                          await service.loginCustomerGoogle();
-                          if (dialogContext.mounted) {
-                            Navigator.pop(dialogContext, true);
-                          }
-                        } catch (e) {
-                          if (dialogContext.mounted) {
-                            setDialog(() {
-                              authError = e.toString();
-                              signingIn = false;
-                            });
-                          }
-                        }
-                      },
-                icon: const Icon(Icons.login_rounded),
-                label: Text(
-                  signingIn ? 'Menghubungkan…' : 'Masuk dengan Google',
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+  if (service.isGuestMode) {
+    final ok = await ensureGoogleSignedIn(
+      context,
+      service,
+      title: 'Login Google 1× untuk Klaim Nopol',
+      description:
+          'Masuk dengan akun Google untuk mendaftarkan kendaraan Anda (maks. 2 Mobil & 2 Motor). Nopol yang terdaftar tidak dapat didaftarkan ulang oleh akun lain dan tiket parkir otomatis muncul saat masuk.',
     );
-    if (signedIn != true || !context.mounted || service.customerIdentity == null) {
-      return;
-    }
+    if (!ok || !context.mounted) return;
   }
   final controller = TextEditingController(text: old);
   String? error;
@@ -380,70 +319,131 @@ class _DriverPageState extends State<DriverPage> {
             elevation: 3,
             shadowColor: Colors.black12,
             borderRadius: BorderRadius.circular(18),
-            child: InkWell(
-              key: const Key('home-wallet-card'),
-              borderRadius: BorderRadius.circular(18),
-              onTap: () => widget.args.navigate(2),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: Theme.of(context).dividerColor),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
+            child: service.isGuestMode
+                ? InkWell(
+                    key: const Key('home-google-login-card'),
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () => ensureGoogleSignedIn(context, service),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
                       decoration: BoxDecoration(
-                        color: primary.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: Theme.of(context).dividerColor,
+                        ),
                       ),
-                      child: Icon(
-                        Icons.account_balance_wallet_rounded,
-                        color: primary,
-                        size: 22,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Row(
                         children: [
-                          Text(
-                            'Dompet QPark',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: primary.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(
+                              Icons.login_rounded,
+                              color: primary,
+                              size: 22,
                             ),
                           ),
-                          Text(
-                            'E-Wallet Prototipe',
-                            style: TextStyle(
-                              color: AppColors.muted,
-                              fontSize: 11,
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Masuk dengan Google',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                Text(
+                                  'Buka Dompet QPark, Auto-Tiket & Bayar Nanti',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: AppColors.muted,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
+                          Icon(Icons.chevron_right_rounded, color: primary),
                         ],
                       ),
                     ),
-                    Text(
-                      money(service.walletBalance),
-                      key: const Key('home-wallet-balance'),
-                      style: TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontSize: 17,
-                        color: primary,
+                  )
+                : InkWell(
+                    key: const Key('home-wallet-card'),
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () => widget.args.navigate(2),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: Theme.of(context).dividerColor,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: primary.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(
+                              Icons.account_balance_wallet_rounded,
+                              color: primary,
+                              size: 22,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Dompet QPark',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                Text(
+                                  'E-Wallet Prototipe',
+                                  style: TextStyle(
+                                    color: AppColors.muted,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            money(service.walletBalance),
+                            key: const Key('home-wallet-balance'),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 17,
+                              color: primary,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(Icons.chevron_right_rounded, color: primary),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 4),
-                    Icon(Icons.chevron_right_rounded, color: primary),
-                  ],
-                ),
-              ),
-            ),
+                  ),
           ),
         ),
       ],
@@ -1147,73 +1147,129 @@ class _DriverPageState extends State<DriverPage> {
             child: Material(
               color: Theme.of(context).colorScheme.surface,
               borderRadius: BorderRadius.circular(20),
-              child: InkWell(
-                key: const Key('home-wallet-card'),
-                borderRadius: BorderRadius.circular(20),
-                onTap: () => widget.args.navigate(2),
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: primary.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Icon(
-                              Icons.account_balance_wallet_rounded,
-                              color: primary,
-                              size: 22,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          const Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+              child: service.isGuestMode
+                  ? InkWell(
+                      key: const Key('home-google-login-card'),
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () => ensureGoogleSignedIn(context, service),
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
                               children: [
-                                Text(
-                                  'Dompet QPark',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 15,
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: primary.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Icon(
+                                    Icons.login_rounded,
+                                    color: primary,
+                                    size: 22,
                                   ),
                                 ),
-                                Text(
-                                  'E-Wallet Prototipe',
-                                  style: TextStyle(
-                                    color: AppColors.muted,
-                                    fontSize: 11,
+                                const SizedBox(width: 10),
+                                const Expanded(
+                                  child: Text(
+                                    'Masuk dengan Google',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 16,
+                                    ),
                                   ),
+                                ),
+                                Icon(Icons.chevron_right_rounded, color: primary),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            const Text(
+                              'Mode tamu hanya menampilkan ketersediaan slot. Login Google 1× untuk buka Dompet QPark, Bayar Nanti, Auto-Tiket, & Book EV.',
+                              style: TextStyle(
+                                color: AppColors.muted,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : InkWell(
+                      key: const Key('home-wallet-card'),
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () => widget.args.navigate(2),
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: primary.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Icon(
+                                    Icons.account_balance_wallet_rounded,
+                                    color: primary,
+                                    size: 22,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                const Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Dompet QPark',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                      Text(
+                                        'E-Wallet Prototipe',
+                                        style: TextStyle(
+                                          color: AppColors.muted,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: primary,
                                 ),
                               ],
                             ),
-                          ),
-                          Icon(Icons.chevron_right_rounded, color: primary),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'Saldo tersedia',
-                        style: TextStyle(color: AppColors.muted, fontSize: 12),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        money(service.walletBalance),
-                        key: const Key('home-wallet-balance'),
-                        style: TextStyle(
-                          fontWeight: FontWeight.w900,
-                          fontSize: 24,
-                          color: primary,
+                            const SizedBox(height: 16),
+                            const Text(
+                              'Saldo tersedia',
+                              style: TextStyle(
+                                color: AppColors.muted,
+                                fontSize: 12,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              money(service.walletBalance),
+                              key: const Key('home-wallet-balance'),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 24,
+                                color: primary,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ),
+                    ),
             ),
           ),
         ],
@@ -1811,7 +1867,7 @@ class _DriverPageState extends State<DriverPage> {
             children: [
               _desktopHeroBanner(context, service),
               const SizedBox(height: 24),
-              if (service.plates.isNotEmpty) ...[
+              if (!service.isGuestMode && service.plates.isNotEmpty) ...[
                 VehicleGallery(service: service, onDetails: openDetails),
                 const SizedBox(height: 20),
               ],
@@ -1826,8 +1882,10 @@ class _DriverPageState extends State<DriverPage> {
                         _desktopLocationsGrid(context, service),
                         const SizedBox(height: 24),
                         _desktopPromosGrid(context, service),
-                        const SizedBox(height: 24),
-                        myVehiclesCard(),
+                        if (!service.isGuestMode) ...[
+                          const SizedBox(height: 24),
+                          myVehiclesCard(),
+                        ],
                       ],
                     ),
                   ),
@@ -1837,18 +1895,29 @@ class _DriverPageState extends State<DriverPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        statusCard(),
-                        const SizedBox(height: 20),
-                        if (service.selected != null) ...[
-                          SurfaceCard(
-                            key: const Key('desktop-ticket-panel'),
-                            child: CustomerTicketDetails(
-                              args: widget.args,
-                              active: widget.active,
-                            ),
-                          ),
+                        if (service.isGuestMode)
+                          GoogleLoginGateCard(
+                            service: service,
+                            icon: Icons.verified_user_rounded,
+                            title: 'Buka Semua Fitur QPark',
+                            description:
+                                'Masuk dengan Google untuk mengakses Dompet QPark, Bayar Nanti, Auto-Tiket (maks. 2 Mobil & 2 Motor), Scan QR, dan Book EV.',
+                          )
+                        else ...[
+                          statusCard(),
                           const SizedBox(height: 20),
+                          if (service.selected != null) ...[
+                            SurfaceCard(
+                              key: const Key('desktop-ticket-panel'),
+                              child: CustomerTicketDetails(
+                                args: widget.args,
+                                active: widget.active,
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                          ],
                         ],
+                        const SizedBox(height: 20),
                         CapacityCard(service),
                       ],
                     ),
@@ -1867,17 +1936,19 @@ class _DriverPageState extends State<DriverPage> {
             children: [
               _quickActions(context),
               const SizedBox(height: 18),
-              if (service.plates.isNotEmpty) ...[
+              if (!service.isGuestMode && service.plates.isNotEmpty) ...[
                 VehicleGallery(service: service, onDetails: openDetails),
                 const SizedBox(height: 18),
               ],
               _availabilityAutoSlider(context, service),
               const SizedBox(height: 20),
               _promosSection(context, service),
-              const SizedBox(height: 20),
-              statusCard(),
-              const SizedBox(height: 20),
-              myVehiclesCard(),
+              if (!service.isGuestMode) ...[
+                const SizedBox(height: 20),
+                statusCard(),
+                const SizedBox(height: 20),
+                myVehiclesCard(),
+              ],
               const SizedBox(height: 24),
             ],
           ),

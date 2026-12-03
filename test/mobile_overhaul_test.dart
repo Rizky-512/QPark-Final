@@ -254,8 +254,9 @@ void main() {
       await tester.pumpWidget(QParkApp(initialize: () async => service));
       await pumpSettle(tester);
 
-      // Opens directly to Home without Google login gate!
-      expect(find.byKey(const Key('home-wallet-card')), findsOneWidget);
+      // Opens directly to Home in Guest mode: shows slots & promos + Google login card (Dompet locked!).
+      expect(find.byKey(const Key('home-google-login-card')), findsOneWidget);
+      expect(find.byKey(const Key('home-wallet-card')), findsNothing);
       expect(find.byKey(const Key('quick-book-ev')), findsOneWidget);
       expect(find.byKey(const Key('quick-vehicle')), findsOneWidget);
       expect(find.byKey(const Key('quick-topup')), findsOneWidget);
@@ -263,6 +264,17 @@ void main() {
       expect(find.byKey(const Key('availability-slider')), findsOneWidget);
       expect(find.text('Diskon Parkir 20% Sentral'), findsOneWidget);
       expect(find.byKey(const Key('fab-scan-qr')), findsOneWidget);
+
+      // Dompet & Aktivitas tabs are locked for guests before Google login!
+      await tester.tap(find.byKey(const Key('nav-2')));
+      await pumpSettle(tester);
+      expect(find.byKey(const Key('gate-google-login')), findsOneWidget);
+      expect(find.byKey(const Key('wallet-topup-submit')), findsNothing);
+      await tester.tap(find.byKey(const Key('nav-1')));
+      await pumpSettle(tester);
+      expect(find.byKey(const Key('gate-google-login')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('nav-0')));
+      await pumpSettle(tester);
 
       // Register a blue-plate EV via Kendaraan icon: prompts 1x Google login first!
       await tester.tap(find.byKey(const Key('quick-vehicle')));
@@ -283,6 +295,8 @@ void main() {
       await tester.tap(find.text('Simpan'));
       await pumpSettle(tester);
       expect(service.evPlates['B900EV'], isTrue);
+      // After Google login, Dompet QPark card is unlocked on Home!
+      expect(find.byKey(const Key('home-wallet-card')), findsOneWidget);
 
       // Book EV using the registered blue plate.
       await tester.tap(find.byKey(const Key('quick-book-ev')));

@@ -418,7 +418,7 @@ class RemoteService extends ChangeNotifier {
   }
 
   Future<void> refreshWallet() async {
-    if (officer || !signedIn) return;
+    if (officer || !signedIn || isGuestMode) return;
     final owner = operationOwner;
     final r = await repository.request('GET', '/api/wallet');
     if (disposed || operationOwner != owner) return;
@@ -458,7 +458,7 @@ class RemoteService extends ChangeNotifier {
       repository.request('POST', '/api/wallet/inspect', body: {'qr': qr});
 
   Future<void> refreshEvBookings() async {
-    if (officer || !signedIn) return;
+    if (officer || !signedIn || isGuestMode) return;
     final owner = operationOwner;
     final r = await repository.request('GET', '/api/ev/bookings');
     if (disposed || operationOwner != owner) return;
@@ -727,8 +727,10 @@ class RemoteService extends ChangeNotifier {
     }
   }
 
-  bool get requiresGoogleForVehicles =>
-      customerAuth.googleAvailable && customerIdentity == null;
+  bool get isGuestMode =>
+      !officer && customerAuth.googleAvailable && customerIdentity == null;
+
+  bool get requiresGoogleForVehicles => isGuestMode;
 
   int vehicleCountOf(String type) => plates
       .where((p) => (vehicleTypes[p] ?? 'MOBIL') == type)

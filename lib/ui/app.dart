@@ -5,6 +5,7 @@ import '../logic/remote_service.dart';
 import 'common.dart';
 import 'widgets/page_motion.dart';
 import 'widgets/customer_ticket_details.dart';
+import 'widgets/google_login_gate.dart';
 import 'remote_common.dart';
 import 'pages/account_page.dart';
 import 'pages/activity_page.dart';
@@ -193,8 +194,18 @@ class _ShellState extends State<_Shell> {
     });
   }
 
-  void openQrPay() {
+  Future<void> openQrPay() async {
     FocusManager.instance.primaryFocus?.unfocus();
+    if (widget.service.isGuestMode) {
+      final ok = await ensureGoogleSignedIn(
+        context,
+        widget.service,
+        title: 'Login Google untuk Scan QR',
+        description:
+            'Masuk dengan akun Google agar Check-in QR dan pembayaran Dompet QPark langsung tercatat aman di akun Anda.',
+      );
+      if (!ok || !mounted) return;
+    }
     Navigator.push<void>(
       context,
       MaterialPageRoute(
@@ -207,8 +218,18 @@ class _ShellState extends State<_Shell> {
     );
   }
 
-  void openEvBook([String? locationId]) {
+  Future<void> openEvBook([String? locationId]) async {
     FocusManager.instance.primaryFocus?.unfocus();
+    if (widget.service.isGuestMode) {
+      final ok = await ensureGoogleSignedIn(
+        context,
+        widget.service,
+        title: 'Login Google untuk Book EV',
+        description:
+            'Masuk dengan akun Google untuk mendaftarkan kendaraan plat biru dan memesan slot EV Charging.',
+      );
+      if (!ok || !mounted) return;
+    }
     Navigator.push<void>(
       context,
       MaterialPageRoute(
