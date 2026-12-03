@@ -151,6 +151,7 @@ class _VehicleGalleryState extends State<VehicleGallery> {
                   vehicleType:
                       ticket?['vehicle_type'] as String? ??
                       service.vehicleTypes[plate],
+                  isEv: service.evPlates[plate] == true,
                 ),
               ),
               const SizedBox(height: 12),
@@ -198,7 +199,7 @@ class _VehicleGalleryState extends State<VehicleGallery> {
               )
             else
               SizedBox(
-                height: 320 + math.max(0, textScale - 1) * 180,
+                height: 352 + math.max(0, textScale - 1) * 180,
                 child: PageView.builder(
                   key: const Key('vehicle-carousel'),
                   controller: controller,

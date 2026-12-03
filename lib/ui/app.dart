@@ -97,7 +97,40 @@ class _QParkAppState extends State<QParkApp> with WidgetsBindingObserver {
         return _buildApp(
           context,
           null,
-          const Scaffold(body: Center(child: CircularProgressIndicator())),
+          const Scaffold(
+            backgroundColor: AppColors.primary,
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.local_parking_rounded,
+                    size: 64,
+                    color: Colors.white,
+                  ),
+                  SizedBox(height: 12),
+                  Text(
+                    'QPARK',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 28,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 2.0,
+                    ),
+                  ),
+                  SizedBox(height: 24),
+                  SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         );
       }
       if (snapshot.hasError) {
@@ -706,23 +739,29 @@ class _ShellState extends State<_Shell> {
                           index: index,
                           children: pages.indexed
                               .map(
-                                (p) => SingleChildScrollView(
-                                  keyboardDismissBehavior:
-                                      ScrollViewKeyboardDismissBehavior.onDrag,
-                                  key: PageStorageKey(
-                                    'page-${p.$1}-${service.officer}',
-                                  ),
-                                  padding:
-                                      (!service.officer && !wide && p.$1 == 0)
-                                      ? EdgeInsets.zero
-                                      : EdgeInsets.all(wide ? 32 : 16),
-                                  child: Align(
-                                    alignment: Alignment.topCenter,
-                                    child: ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 1200,
+                                (p) => RefreshIndicator(
+                                  onRefresh: service.sync,
+                                  child: SingleChildScrollView(
+                                    physics:
+                                        const AlwaysScrollableScrollPhysics(),
+                                    keyboardDismissBehavior:
+                                        ScrollViewKeyboardDismissBehavior
+                                            .onDrag,
+                                    key: PageStorageKey(
+                                      'page-${p.$1}-${service.officer}',
+                                    ),
+                                    padding:
+                                        (!service.officer && !wide && p.$1 == 0)
+                                        ? EdgeInsets.zero
+                                        : EdgeInsets.all(wide ? 32 : 16),
+                                    child: Align(
+                                      alignment: Alignment.topCenter,
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 1200,
+                                        ),
+                                        child: p.$2,
                                       ),
-                                      child: p.$2,
                                     ),
                                   ),
                                 ),

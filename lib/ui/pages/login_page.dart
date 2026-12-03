@@ -66,19 +66,48 @@ class _LoginPageState extends State<LoginPage> {
               ),
             ],
           ),
-          const SizedBox(height: 30),
+          const SizedBox(height: 24),
           Text(
-            'Login admin / petugas',
+            'Login pengelola & petugas',
             style: Theme.of(
               context,
             ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
           const Text(
-            'Akun awal: admin / admin123 atau petugas / petugas123.',
+            'Masuk sesuai lokasi yang Anda kelola atau pilih akun demo cepat di bawah.',
             style: TextStyle(color: AppColors.muted),
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children:
+                const [
+                      ('Superadmin', 'superadmin', 'superadmin123'),
+                      ('Pengelola Sentral', 'admin', 'admin123'),
+                      ('Pengelola Merdeka', 'pengelola_b', 'pengelola123'),
+                      ('Pengelola Malioboro', 'pengelola_c', 'pengelola123'),
+                      ('Petugas Sentral', 'petugas', 'petugas123'),
+                    ]
+                    .map(
+                      (acc) => ActionChip(
+                        label: Text(
+                          acc.$1,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        onPressed: busy
+                            ? null
+                            : () {
+                                username.text = acc.$2;
+                                password.text = acc.$3;
+                                setState(() => error = null);
+                              },
+                      ),
+                    )
+                    .toList(),
+          ),
+          const SizedBox(height: 20),
           TextField(
             key: const Key('login-username'),
             controller: username,

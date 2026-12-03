@@ -74,7 +74,7 @@ class CapacityCard extends StatelessWidget {
                           kind == 'MOBIL'
                               ? Icons.directions_car
                               : Icons.two_wheeler,
-                          color: AppColors.primary,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -103,7 +103,9 @@ class CapacityCard extends StatelessWidget {
                           : "${c['available']} slot tersedia",
                       key: ValueKey('capacity-$kind'),
                       style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(color: AppColors.primary),
+                          ?.copyWith(
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
                     ),
                     if (c != null) ...[
                       const SizedBox(height: 8),

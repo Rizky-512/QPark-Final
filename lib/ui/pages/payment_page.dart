@@ -157,6 +157,46 @@ class _PaymentPageState extends State<PaymentPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.primary,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.verified_rounded,
+                        color: Colors.white,
+                        size: 28,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'PARKIR RESMI · LUNAS',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                            Text(
+                              '${s['plate']} · ${s['location_name'] ?? 'QPark'}',
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
                 Text(
                   'QR keluar',
                   style: Theme.of(context).textTheme.titleLarge,
@@ -165,7 +205,7 @@ class _PaymentPageState extends State<PaymentPage> {
                 Text(
                   s['state'] == 'EXIT_AUTHORIZED'
                       ? 'Petugas sudah mengizinkan keluar. Tunggu konfirmasi kendaraan lewat.'
-                      : 'Tunjukkan QR ini kepada petugas ketika kendaraan berhenti di pintu keluar.',
+                      : 'Tunjukkan QR ini kepada petugas resmi ketika kendaraan berhenti di pintu keluar.',
                 ),
                 const SizedBox(height: 16),
                 if (service.online && s['exit_qr'] != null)
@@ -181,7 +221,7 @@ class _PaymentPageState extends State<PaymentPage> {
                         ? 'Persetujuan: ${remaining(s['authorization']['expires_at'], service.serverNow)}'
                         : 'Sisa waktu: ${remaining(window['deadline'], service.serverNow)}',
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      color: AppColors.primary,
+                      color: Theme.of(context).colorScheme.primary,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -408,7 +448,7 @@ class _PaymentPageState extends State<PaymentPage> {
       children: [
         const PageHeading(
           'Tiket & pembayaran',
-          'Pembayaran digital simulasi ? tidak memindahkan uang sungguhan.',
+          'Pembayaran digital simulasi · tidak memindahkan uang sungguhan.',
         ),
         if (confirmedSessionId == s['id'] &&
             valid &&

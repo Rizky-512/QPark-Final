@@ -159,19 +159,22 @@ String durationText(Duration d) =>
     '${d.inHours} jam ${d.inMinutes.remainder(60)} menit ${d.inSeconds.remainder(60)} detik';
 
 void showMessage(BuildContext context, String message, {bool error = false}) {
+  final primary = Theme.of(context).colorScheme.primary;
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
-        backgroundColor: error ? AppColors.danger : AppColors.primary,
+        backgroundColor: error ? AppColors.danger : primary,
         content: Row(
           children: [
             Icon(
               error ? Icons.error_outline : Icons.check_circle_outline,
-              color: AppColors.surface,
+              color: Colors.white,
             ),
             const SizedBox(width: 12),
-            Expanded(child: Text(message)),
+            Expanded(
+              child: Text(message, style: const TextStyle(color: Colors.white)),
+            ),
           ],
         ),
       ),
@@ -256,50 +259,58 @@ class StatusPill extends StatelessWidget {
   final bool problem;
   final bool pending;
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-    decoration: BoxDecoration(
-      color: problem
-          ? AppColors.dangerBackground
-          : pending
-          ? AppColors.warningBackground
-          : AppColors.successBackground,
-      borderRadius: BorderRadius.circular(30),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(
-          problem
-              ? Icons.block_rounded
-              : pending
-              ? Icons.schedule
-              : Icons.check_circle_outline_rounded,
-          size: 16,
-          color: problem
-              ? AppColors.danger
-              : pending
-              ? AppColors.warning
-              : AppColors.primary,
-        ),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              fontSize: 12,
-              color: problem
-                  ? AppColors.danger
-                  : pending
-                  ? AppColors.warning
-                  : AppColors.primary,
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = Theme.of(context).colorScheme.primary;
+    final fg = problem
+        ? (isDark ? const Color(0xFFFCA5A5) : AppColors.danger)
+        : pending
+        ? (isDark ? const Color(0xFFFCD34D) : AppColors.warning)
+        : (isDark ? Color.lerp(primary, Colors.white, 0.45)! : primary);
+    final bg = problem
+        ? (isDark
+              ? AppColors.danger.withValues(alpha: 0.22)
+              : AppColors.dangerBackground)
+        : pending
+        ? (isDark
+              ? const Color(0xFFD97706).withValues(alpha: 0.22)
+              : AppColors.warningBackground)
+        : (isDark
+              ? primary.withValues(alpha: 0.22)
+              : primary.withValues(alpha: 0.12));
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(30),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            problem
+                ? Icons.block_rounded
+                : pending
+                ? Icons.schedule
+                : Icons.check_circle_outline_rounded,
+            size: 15,
+            color: fg,
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 12,
+                color: fg,
+              ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class EmptyState extends StatelessWidget {

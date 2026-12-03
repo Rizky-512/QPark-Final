@@ -167,7 +167,9 @@ class CustomerTicketDetails extends StatelessWidget {
     }
     final identity = VehicleIdentity(
       plate: plate,
-      vehicleType: s.ticket?['vehicle_type'] as String?,
+      vehicleType:
+          s.ticket?['vehicle_type'] as String? ?? s.vehicleTypes[plate],
+      isEv: s.evPlates[plate] == true,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
