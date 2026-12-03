@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../../domain/customer_status.dart';
 import '../common.dart';
 import '../remote_common.dart';
-import 'customer_link.dart';
 import 'parking_cost_card.dart';
 import 'receipt_button.dart';
 import 'vehicle_gallery.dart';
@@ -190,7 +189,7 @@ class CustomerTicketDetails extends StatelessWidget {
             ParkingCostCard(session: s.ticket!, service: s, active: active),
           ReceiptButton(session: s.ticket!),
         ],
-        if (status.action == CustomerAction.link) ...[
+        if (status.action == CustomerAction.link)
           SurfaceCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -201,27 +200,12 @@ class CustomerTicketDetails extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'Tiket parkir otomatis muncul di sini begitu petugas mencatat nopol Anda di pintu masuk — tidak perlu menukar kode atau menyimpan karcis kertas.',
+                  'Tiket parkir otomatis muncul di sini begitu petugas mencatat/memfoto nopol Anda di pintu masuk — tidak perlu menukar kode atau menyimpan karcis kertas.',
                   style: TextStyle(color: AppColors.muted, fontSize: 13),
-                ),
-                const SizedBox(height: 8),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: const Text(
-                    'Hubungkan tiket manual (opsional)',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  children: [
-                    CustomerLinkCard(
-                      key: ValueKey('detail-link-${s.operationOwner}:$plate'),
-                      service: s,
-                    ),
-                  ],
                 ),
               ],
             ),
           ),
-        ],
         if (status.action != CustomerAction.link)
           CustomerTicketAction(args: args),
       ],

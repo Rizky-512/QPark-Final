@@ -54,7 +54,7 @@ class CustomerStatus {
         'Siap parkir · Auto-Tiket aktif',
         'Tiket otomatis muncul di sini saat petugas mencatat nopol Anda, atau scan Poster QR Lokasi.',
         CustomerAction.link,
-        'Detail & bantuan tiket',
+        'Lihat status parkir',
       );
     }
     if (ticket['state'] == 'COMPLETED') {

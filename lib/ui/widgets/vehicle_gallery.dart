@@ -161,7 +161,7 @@ class _VehicleGalleryState extends State<VehicleGallery> {
                           ? 'Memeriksa tiket…'
                           : ticket != null
                           ? 'Ketuk untuk melihat tiket'
-                          : 'Ketuk untuk menghubungkan tiket'
+                          : 'Auto-Tiket aktif · Ketuk detail'
                     : 'Lihat status setelah dipilih',
                 style: const TextStyle(color: AppColors.muted, fontSize: 12),
               ),
