@@ -51,10 +51,10 @@ class CustomerStatus {
     }
     if (ticket == null) {
       return const CustomerStatus(
-        'Tiket belum terhubung',
-        'Kendaraan mungkin sudah dicatat. Tunjukkan kode penghubung kepada petugas untuk mengakses tiket.',
+        'Siap parkir · Auto-Tiket aktif',
+        'Tiket otomatis muncul di sini saat petugas mencatat nopol Anda, atau scan Poster QR Lokasi.',
         CustomerAction.link,
-        'Hubungkan tiket',
+        'Detail & bantuan tiket',
       );
     }
     if (ticket['state'] == 'COMPLETED') {

@@ -142,6 +142,9 @@ class _PaymentPageState extends State<PaymentPage> {
     final pendingPenalty = invoices.any(
       (i) => i['kind'] == 'PENALTY' && i['state'] == 'PENDING',
     );
+    final isPayLater = invoices.any(
+      (i) => i['state'] == 'PAID' && i['payment_method'] == 'BAYAR_NANTI',
+    );
     final paymentContent = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -175,9 +178,11 @@ class _PaymentPageState extends State<PaymentPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'PARKIR RESMI · LUNAS',
-                              style: TextStyle(
+                            Text(
+                              isPayLater
+                                  ? 'PARKIR RESMI · BAYAR NANTI'
+                                  : 'PARKIR RESMI · LUNAS',
+                              style: const TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.w900,
                                 letterSpacing: 0.6,
@@ -258,7 +263,7 @@ class _PaymentPageState extends State<PaymentPage> {
               ],
             ),
           )
-        else
+        else ...[
           SurfaceCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -294,6 +299,45 @@ class _PaymentPageState extends State<PaymentPage> {
                       : const Icon(Icons.qr_code_rounded),
                   label: Text(
                     busy ? 'Memproses…' : 'Buka tagihan & QR pembayaran',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  key: const Key('payment-pay-later'),
+                  onPressed: busy || !service.online
+                      ? null
+                      : () async {
+                          if (!await confirm(
+                            context,
+                            title: 'Keluar dulu, bayar nanti di aplikasi?',
+                            body:
+                                'Anda langsung mendapat izin keluar agar tidak menghambat antrean gerbang. Tagihan masuk ke menu Dompet → Tagihan Tertunda (limit ${money(service.postpaidLimit)}).',
+                            action: 'Aktifkan Bayar Nanti',
+                          )) {
+                            return;
+                          }
+                          if (!context.mounted) return;
+                          setState(() => busy = true);
+                          try {
+                            await service.payLater(s['id'] as String);
+                            if (context.mounted) {
+                              setState(
+                                () => confirmedSessionId = s['id'] as String?,
+                              );
+                              showMessage(
+                                context,
+                                'Bayar Nanti aktif! Anda bisa langsung keluar, lunasi tagihan kapan saja di tab Dompet.',
+                              );
+                            }
+                          } catch (e) {
+                            if (context.mounted) remoteError(context, e);
+                          } finally {
+                            if (mounted) setState(() => busy = false);
+                          }
+                        },
+                  icon: const Icon(Icons.schedule_send_rounded),
+                  label: Text(
+                    'Keluar Dulu · Bayar Nanti (Limit ${money(service.postpaidLimit)})',
                   ),
                 ),
                 if (current != null && ready) ...[
@@ -434,6 +478,55 @@ class _PaymentPageState extends State<PaymentPage> {
               ],
             ),
           ),
+          const SizedBox(height: 16),
+          SurfaceCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Atau bayar sekalian di kasir toko',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Tunjukkan QR tiket ini ke kasir minimarket/toko saat membayar belanjaan untuk bayar parkir sekaligus atau klaim gratis parkir.',
+                  style: TextStyle(color: AppColors.muted, fontSize: 13),
+                ),
+                const SizedBox(height: 14),
+                qr('QPK.${s['id']}'),
+                const SizedBox(height: 10),
+                Text(
+                  'QPK.${s['id']}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextButton.icon(
+                  key: const Key('copy-cashier-qr'),
+                  onPressed: () async {
+                    await Clipboard.setData(
+                      ClipboardData(text: 'QPK.${s['id']}'),
+                    );
+                    if (context.mounted) {
+                      showMessage(
+                        context,
+                        'Kode QR kasir disalin untuk bantuan demo.',
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: const Text('Salin Kode QR Kasir'),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
     final summary = Column(

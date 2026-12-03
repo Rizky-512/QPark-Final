@@ -16,12 +16,86 @@ Future<void> showVehicleEditorDialog(
   String? old,
   bool defaultEv = false,
 }) async {
+  if (service.requiresGoogleForVehicles) {
+    final signedIn = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        var signingIn = false;
+        String? authError;
+        return StatefulBuilder(
+          builder: (context, setDialog) => AlertDialog(
+            title: const Text('Login Google 1× untuk Klaim Nopol'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Masuk dengan akun Google untuk mendaftarkan kendaraan Anda (maks. 2 Mobil & 2 Motor). Nopol yang terdaftar tidak dapat didaftarkan ulang oleh akun lain dan tiket parkir akan otomatis muncul saat masuk.',
+                ),
+                if (authError != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    authError!,
+                    style: const TextStyle(
+                      color: AppColors.danger,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: signingIn
+                    ? null
+                    : () => Navigator.pop(dialogContext, false),
+                child: const Text('Nanti saja'),
+              ),
+              FilledButton.icon(
+                key: const Key('vehicle-google-login'),
+                onPressed: signingIn
+                    ? null
+                    : () async {
+                        setDialog(() {
+                          signingIn = true;
+                          authError = null;
+                        });
+                        try {
+                          await service.loginCustomerGoogle();
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext, true);
+                          }
+                        } catch (e) {
+                          if (dialogContext.mounted) {
+                            setDialog(() {
+                              authError = e.toString();
+                              signingIn = false;
+                            });
+                          }
+                        }
+                      },
+                icon: const Icon(Icons.login_rounded),
+                label: Text(
+                  signingIn ? 'Menghubungkan…' : 'Masuk dengan Google',
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (signedIn != true || !context.mounted || service.customerIdentity == null) {
+      return;
+    }
+  }
   final controller = TextEditingController(text: old);
   String? error;
   String? vehicleType =
       service.vehicleTypes[old] ?? (defaultEv ? 'MOBIL' : null);
   bool isEv = old != null ? (service.evPlates[old] == true) : defaultEv;
   bool saving = false;
+  final carsUsed = service.vehicleCountOf('MOBIL');
+  final motorsUsed = service.vehicleCountOf('MOTOR');
   await showDialog<void>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
@@ -31,6 +105,11 @@ Future<void> showVehicleEditorDialog(
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Text(
+              'Kuota akun: $carsUsed/2 Mobil · $motorsUsed/2 Motor · Nopol unik per akun.',
+              style: const TextStyle(color: AppColors.muted, fontSize: 12),
+            ),
+            const SizedBox(height: 10),
             TextField(
               key: const Key('vehicle-plate'),
               controller: controller,

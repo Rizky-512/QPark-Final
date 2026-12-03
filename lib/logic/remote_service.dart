@@ -284,6 +284,9 @@ class RemoteService extends ChangeNotifier {
   int walletBalance = 0;
   List<Json> walletTransactions = [];
   bool walletLoaded = false;
+  int postpaidLimit = 25000;
+  int postpaidTotal = 0;
+  List<Json> postpaidBills = [];
   final List<Json> _pending = [];
   String get operationOwner => officer
       ? 'staff:$token'
@@ -423,6 +426,15 @@ class RemoteService extends ChangeNotifier {
     walletBalance = (r['balance'] as num?)?.toInt() ?? 0;
     walletTransactions = ((r['transactions'] as List?) ?? const [])
         .cast<Json>();
+    if (r['postpaid_limit'] is num) {
+      postpaidLimit = (r['postpaid_limit'] as num).toInt();
+    }
+    if (r['postpaid_total'] is num) {
+      postpaidTotal = (r['postpaid_total'] as num).toInt();
+    }
+    if (r['postpaid_bills'] is List) {
+      postpaidBills = (r['postpaid_bills'] as List).cast<Json>();
+    }
     walletLoaded = true;
     emit();
   }
@@ -461,11 +473,13 @@ class RemoteService extends ChangeNotifier {
     required String locationId,
     required String plate,
     required int durationHours,
+    String? promoId,
   }) async {
     final r = await post('/api/ev/book', {
       'location_id': locationId,
       'plate': plate,
       'duration_hours': durationHours,
+      'promo_id': ?promoId,
     }, idempotent: true);
     if (!disposed && r['bookings'] is List) {
       evBookings = (r['bookings'] as List).cast<Json>();
@@ -510,6 +524,106 @@ class RemoteService extends ChangeNotifier {
       }
       emit();
       unawaited(refreshWallet().catchError((_) {}));
+    }
+    return r;
+  }
+
+  Future<Json> selfCheckIn({
+    required String locationQrOrId,
+    required String plate,
+    String? vehicleType,
+    bool payNow = false,
+    String payMethod = 'EWALLET',
+    String? promoId,
+  }) async {
+    final r = await post('/api/customer/checkin', {
+      'qr': locationQrOrId,
+      'plate': plate,
+      'vehicle_type': ?vehicleType,
+      'pay_now': payNow,
+      'pay_method': payMethod,
+      'promo_id': ?promoId,
+    }, idempotent: true);
+    if (!disposed) {
+      if (r['balance'] is num) {
+        walletBalance = (r['balance'] as num).toInt();
+        walletLoaded = true;
+      }
+      if (r['session'] is Json) {
+        final session = r['session'] as Json;
+        final sessionPlate = session['plate'] as String?;
+        if (sessionPlate != null) {
+          if (plates.contains(sessionPlate)) {
+            selected = sessionPlate;
+          }
+          ticket = session;
+        }
+      }
+      emit();
+      unawaited(refreshWallet().catchError((_) {}));
+    }
+    return r;
+  }
+
+  Future<Json> cashierInspect(String qrOrPlate) => repository.request(
+    'POST',
+    '/api/officer/cashier-inspect',
+    body: {'qr': qrOrPlate},
+    token: token,
+  );
+
+  Future<Json> cashierSettle({
+    required String sessionId,
+    required String mode,
+    String? note,
+  }) => post('/api/officer/cashier-settle', {
+    'session_id': sessionId,
+    'mode': mode,
+    if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+  }, idempotent: true);
+
+  Future<Json> payLater(String sessionId) async {
+    final r = await post('/api/customer/pay-later', {
+      'session_id': sessionId,
+    }, idempotent: true);
+    if (!disposed) {
+      if (r['postpaid_total'] is num) {
+        postpaidTotal = (r['postpaid_total'] as num).toInt();
+      }
+      if (r['postpaid_bills'] is List) {
+        postpaidBills = (r['postpaid_bills'] as List).cast<Json>();
+      }
+      if (r['session'] is Json) {
+        ticket = r['session'] as Json;
+      }
+      emit();
+    }
+    return r;
+  }
+
+  Future<Json> settlePostpaid({
+    String? billId,
+    String method = 'EWALLET',
+  }) async {
+    final r = await post('/api/customer/postpaid/settle', {
+      'bill_id': ?billId,
+      'method': method,
+    }, idempotent: true);
+    if (!disposed) {
+      if (r['balance'] is num) {
+        walletBalance = (r['balance'] as num).toInt();
+      }
+      if (r['transactions'] is List) {
+        walletTransactions = (r['transactions'] as List).cast<Json>();
+      }
+      if (r['postpaid_total'] is num) {
+        postpaidTotal = (r['postpaid_total'] as num).toInt();
+      }
+      if (r['postpaid_bills'] is List) {
+        postpaidBills = (r['postpaid_bills'] as List).cast<Json>();
+      }
+      walletLoaded = true;
+      emit();
     }
     return r;
   }
@@ -613,6 +727,13 @@ class RemoteService extends ChangeNotifier {
     }
   }
 
+  bool get requiresGoogleForVehicles =>
+      customerAuth.googleAvailable && customerIdentity == null;
+
+  int vehicleCountOf(String type) => plates
+      .where((p) => (vehicleTypes[p] ?? 'MOBIL') == type)
+      .length;
+
   Future<void> savePlate(
     String value, {
     String? replacing,
@@ -621,14 +742,35 @@ class RemoteService extends ChangeNotifier {
   }) async {
     final normal = normalizePlate(value);
     if (plates.contains(normal) && normal != replacing) {
-      throw const QParkException('Nopol sudah tersimpan di perangkat ini.');
+      throw const QParkException('Nopol sudah tersimpan di akun ini.');
+    }
+    if (vehicleType != null) {
+      final sameCategoryCount = plates
+          .where(
+            (p) =>
+                p != replacing &&
+                p != normal &&
+                (vehicleTypes[p] ?? 'MOBIL') == vehicleType,
+          )
+          .length;
+      if (sameCategoryCount >= 2) {
+        final label = vehicleType == 'MOBIL' ? 'Mobil' : 'Motor';
+        throw QParkException(
+          'Kuota maksimal 2 $label per akun sudah tercapai (maks. 2 Mobil & 2 Motor).',
+        );
+      }
     }
     final owner = operationOwner;
     if (vehicleType != null) {
       await repository.request(
         'POST',
         '/api/customer/vehicle-type',
-        body: {'plate': normal, 'vehicle_type': vehicleType, 'is_ev': isEv},
+        body: {
+          'plate': normal,
+          'vehicle_type': vehicleType,
+          'is_ev': isEv,
+          'replacing': ?replacing,
+        },
       );
       if (disposed || operationOwner != owner) return;
     }

@@ -4,7 +4,10 @@ import '../widgets/qr_scanner_page.dart';
 import '../../data/remote_repository.dart';
 import '../common.dart';
 import '../remote_common.dart';
+import 'cashier_checkout_section.dart';
 import 'manual_payment_page.dart';
+
+enum _ExitTab { qr, cashier, manual }
 
 class ExitPage extends StatefulWidget {
   const ExitPage({
@@ -28,14 +31,15 @@ class _ExitPageState extends State<ExitPage>
   final tokenScroll = ScrollController(keepScrollOffset: false);
   Json? scanned;
   String? scannedToken;
-  bool matched = false, busy = false, manual = false;
+  bool matched = false, busy = false;
+  _ExitTab tab = _ExitTab.qr;
   Timer? ticker;
   @override
   bool get wantKeepAlive => true;
   @override
   void initState() {
     super.initState();
-    manual = widget.sessionId != null;
+    if (widget.sessionId != null) tab = _ExitTab.manual;
     ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && widget.active && widget.args.service.foreground) {
         setState(() {});
@@ -46,7 +50,7 @@ class _ExitPageState extends State<ExitPage>
   @override
   void didUpdateWidget(covariant ExitPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.requestId != oldWidget.requestId) manual = true;
+    if (widget.requestId != oldWidget.requestId) tab = _ExitTab.manual;
   }
 
   @override
@@ -336,26 +340,35 @@ class _ExitPageState extends State<ExitPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SegmentedButton<bool>(
+        SegmentedButton<_ExitTab>(
           segments: const [
             ButtonSegment(
-              value: false,
+              value: _ExitTab.qr,
               label: Text('QR keluar'),
               icon: Icon(Icons.qr_code_scanner),
             ),
             ButtonSegment(
-              value: true,
+              value: _ExitTab.cashier,
+              label: Text('Kasir'),
+              icon: Icon(Icons.point_of_sale_rounded),
+            ),
+            ButtonSegment(
+              value: _ExitTab.manual,
               label: Text('Bayar manual'),
               icon: Icon(Icons.payments_outlined),
             ),
           ],
-          selected: {manual},
-          onSelectionChanged: (v) => setState(() => manual = v.first),
+          selected: {tab},
+          onSelectionChanged: (v) => setState(() => tab = v.first),
         ),
         const SizedBox(height: 24),
-        Offstage(offstage: manual, child: qrContent),
+        Offstage(offstage: tab != _ExitTab.qr, child: qrContent),
         Offstage(
-          offstage: !manual,
+          offstage: tab != _ExitTab.cashier,
+          child: CashierCheckoutSection(args: widget.args),
+        ),
+        Offstage(
+          offstage: tab != _ExitTab.manual,
           child: ManualPaymentPage(
             key: ValueKey('checkout-${widget.requestId}'),
             args: widget.args,

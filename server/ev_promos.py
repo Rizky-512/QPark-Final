@@ -234,9 +234,12 @@ def ev_promo_dispatch(store, db, method, path, query, data, token, now, owner):
                 code = str(data.get('code', '')).strip().upper()
                 discount_type = data.get('discount_type', 'PERCENT')
                 discount_value = data.get('discount_value')
+                target = str(data.get('target', 'PARKING')).upper()
                 starts_at = data.get('starts_at')
                 ends_at = data.get('ends_at')
                 active = data.get('active', True)
+                if target not in ('PARKING', 'EV', 'BOTH'):
+                    raise RuleError('Target promo harus PARKING, EV, atau BOTH.', 'promo', 400)
                 if not title or len(title) > 80:
                     raise RuleError('Judul promo wajib diisi (maksimal 80 karakter).', 'promo', 400)
                 if len(description) > 240 or len(code) > 24:
@@ -262,10 +265,10 @@ def ev_promo_dispatch(store, db, method, path, query, data, token, now, owner):
                         raise RuleError('Promo ini milik lokasi lain.', 'location_forbidden', 403)
                     db.execute(
                         '''UPDATE promos SET location_id=?, title=?, description=?, code=?,
-                           discount_type=?, discount_value=?, starts_at=?, ends_at=?, active=?
+                           discount_type=?, discount_value=?, starts_at=?, ends_at=?, active=?, target=?
                            WHERE id=?''',
                         (loc_id, title, description, code, discount_type, discount_value,
-                         float(starts_at), float(ends_at), int(active), promo_id),
+                         float(starts_at), float(ends_at), int(active), target, promo_id),
                     )
                     store.audit(db, 'PROMO_UPDATED', promo_id, officer['id'], now, title, location_id=loc_id)
                 else:
@@ -273,10 +276,10 @@ def ev_promo_dispatch(store, db, method, path, query, data, token, now, owner):
                     db.execute(
                         '''INSERT INTO promos
                            (id, location_id, title, description, code, discount_type, discount_value,
-                            starts_at, ends_at, active, created_by, created_at)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                            starts_at, ends_at, active, created_by, created_at, target)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
                         (promo_id, loc_id, title, description, code, discount_type, discount_value,
-                         float(starts_at), float(ends_at), int(active), officer['id'], now),
+                         float(starts_at), float(ends_at), int(active), officer['id'], now, target),
                     )
                     store.audit(db, 'PROMO_CREATED', promo_id, officer['id'], now, title, location_id=loc_id)
                 saved = db.execute(
@@ -325,12 +328,21 @@ def ev_promo_dispatch(store, db, method, path, query, data, token, now, owner):
                 raise RuleError('Slot EV Charging di lokasi ini sedang penuh.', 'ev_full', 409)
             bid = uid('EVB')
             rate = int(loc.get('ev_rate', 10000))
-            cost = rate * hours
+            raw_cost = rate * hours
+            promo_id = data.get('promo_id') or None
+            promo_title = ''
+            discount = 0
+            if promo_id:
+                discount, promo_row = compute_promo_discount(db, promo_id, loc_id, raw_cost, now)
+                if promo_row and promo_row.get('target', 'PARKING') not in ('EV', 'BOTH'):
+                    raise RuleError('Promo ini tidak berlaku untuk EV Charging.', 'promo_target', 400)
+                promo_title = promo_row['title'] if promo_row else ''
+            cost = max(0, raw_cost - discount)
             db.execute(
                 '''INSERT INTO ev_bookings
-                   (id, location_id, owner, plate, duration_hours, hourly_rate, estimated_cost, status, booked_at, expires_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)''',
-                (bid, loc_id, owner, p, hours, rate, cost, now, now + hours * 3600),
+                   (id, location_id, owner, plate, duration_hours, hourly_rate, estimated_cost, status, booked_at, expires_at, promo_id, promo_title)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)''',
+                (bid, loc_id, owner, p, hours, rate, cost, now, now + hours * 3600, promo_id, promo_title),
             )
             store.audit(db, 'EV_BOOKED', bid, owner, now, p, location_id=loc_id)
             row = db.execute(

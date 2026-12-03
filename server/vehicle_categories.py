@@ -44,8 +44,17 @@ def category_request(store, db, method, path, query, data, token, now, owner):
         raise RuleError('Pilih Mobil atau Motor.', 'vehicle', 400)
     if db.execute("SELECT 1 FROM sessions WHERE plate=? AND state!='COMPLETED' AND vehicle_type<>?", (p, kind)).fetchone():
         raise RuleError('Kategori tidak dapat berubah selama kendaraan sedang parkir.', 'vehicle_active', 409)
-    if db.execute('SELECT 1 FROM vehicle_categories WHERE plate=? AND owner<>? AND vehicle_type<>?', (p, owner, kind)).fetchone():
-        raise RuleError('Kategori nopol berbeda dari data tersimpan. Periksa nopol Anda.', 'vehicle_conflict', 409)
+    if db.execute('SELECT 1 FROM vehicle_categories WHERE plate=? AND owner<>?', (p, owner)).fetchone():
+        raise RuleError(f'Nopol {p} sudah terdaftar pada akun lain dan tidak dapat didaftarkan ulang.', 'plate_taken', 409)
+    replacing_raw = data.get('replacing')
+    replacing_norm = plate(replacing_raw) if isinstance(replacing_raw, str) and replacing_raw.strip() else None
+    quota_used = db.execute(
+        'SELECT count(*) FROM vehicle_categories WHERE owner=? AND vehicle_type=? AND plate<>? AND (? IS NULL OR plate<>?)',
+        (owner, kind, p, replacing_norm, replacing_norm),
+    ).fetchone()[0]
+    if quota_used >= 2:
+        label = 'Mobil' if kind == 'MOBIL' else 'Motor'
+        raise RuleError(f'Kuota maksimal 2 {label} per akun sudah tercapai (maks. 2 Mobil & 2 Motor).', 'vehicle_quota', 409)
     db.execute(
         'INSERT INTO vehicle_categories(owner,plate,vehicle_type,is_ev) VALUES(?,?,?,?) ON CONFLICT(owner,plate) DO UPDATE SET vehicle_type=excluded.vehicle_type, is_ev=excluded.is_ev',
         (owner, p, kind, int(is_ev)),

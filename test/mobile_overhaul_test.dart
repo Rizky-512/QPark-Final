@@ -264,8 +264,11 @@ void main() {
       expect(find.text('Diskon Parkir 20% Sentral'), findsOneWidget);
       expect(find.byKey(const Key('fab-scan-qr')), findsOneWidget);
 
-      // Register a blue-plate EV via Kendaraan icon.
+      // Register a blue-plate EV via Kendaraan icon: prompts 1x Google login first!
       await tester.tap(find.byKey(const Key('quick-vehicle')));
+      await pumpSettle(tester);
+      expect(find.byKey(const Key('vehicle-google-login')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('vehicle-google-login')));
       await pumpSettle(tester);
       await tester.enterText(
         find.byKey(const Key('vehicle-plate')),
@@ -293,7 +296,7 @@ void main() {
       ).pop();
       await pumpSettle(tester);
 
-      // Dompet top-up works without Google login.
+      // Dompet top-up works cleanly.
       await tester.tap(find.byKey(const Key('nav-2')));
       await pumpSettle(tester);
       await tester.ensureVisible(find.byKey(const Key('wallet-topup-submit')));
@@ -301,16 +304,7 @@ void main() {
       await pumpSettle(tester);
       expect(balance, 50000);
 
-      // Akun tab: theme customization is locked before Google login.
-      await tester.tap(find.byKey(const Key('nav-3')));
-      await pumpSettle(tester);
-      expect(find.byKey(const Key('theme-dark-toggle')), findsNothing);
-      expect(find.byKey(const Key('account-google-login')), findsOneWidget);
-
-      // Sign in with Google -> Dark Mode & color customization unlock!
-      await tester.ensureVisible(find.byKey(const Key('account-google-login')));
-      await tester.tap(find.byKey(const Key('account-google-login')));
-      await pumpSettle(tester);
+      // Akun tab: already signed in via Google -> Dark Mode & color customization unlocked!
       expect(service.canCustomizeAppearance, isTrue);
       await tester.tap(find.byKey(const Key('nav-3')));
       await pumpSettle(tester);

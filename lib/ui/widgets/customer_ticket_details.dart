@@ -190,11 +190,38 @@ class CustomerTicketDetails extends StatelessWidget {
             ParkingCostCard(session: s.ticket!, service: s, active: active),
           ReceiptButton(session: s.ticket!),
         ],
-        if (status.action == CustomerAction.link)
-          CustomerLinkCard(
-            key: ValueKey('detail-link-${s.operationOwner}:$plate'),
-            service: s,
+        if (status.action == CustomerAction.link) ...[
+          SurfaceCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Auto-Tiket Aktif untuk $plate',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Tiket parkir otomatis muncul di sini begitu petugas mencatat nopol Anda di pintu masuk — tidak perlu menukar kode atau menyimpan karcis kertas.',
+                  style: TextStyle(color: AppColors.muted, fontSize: 13),
+                ),
+                const SizedBox(height: 8),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Hubungkan tiket manual (opsional)',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  children: [
+                    CustomerLinkCard(
+                      key: ValueKey('detail-link-${s.operationOwner}:$plate'),
+                      service: s,
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
+        ],
         if (status.action != CustomerAction.link)
           CustomerTicketAction(args: args),
       ],

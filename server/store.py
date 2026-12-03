@@ -50,6 +50,8 @@ class Store(ManagementMixin, CustomerAccessMixin):
             migrate_v5(self, db)
             from .ev_promos import migrate_v6
             migrate_v6(self, db)
+            from .retail_qr import migrate_v7
+            migrate_v7(self, db)
             self.secret = bytes.fromhex(db.execute("SELECT value FROM metadata WHERE key='qr_secret'").fetchone()[0])
 
     @contextmanager
@@ -324,6 +326,10 @@ class Store(ManagementMixin, CustomerAccessMixin):
         ev_promo = ev_promo_dispatch(self, db, method, path, query, data, token, now, None)
         if ev_promo is not None:
             return ev_promo
+        from .retail_qr import retail_qr_dispatch
+        retail_res = retail_qr_dispatch(self, db, method, path, query, data, token, now, None)
+        if retail_res is not None:
+            return retail_res
         extra=self.extra_dispatch(db, method, path, query, data, token, now)
         if extra is not None:return extra
         if path.startswith('/api/officer/'):
@@ -346,7 +352,7 @@ class Store(ManagementMixin, CustomerAccessMixin):
                         raise RuleError('Kendaraan wajib diverifikasi. Jika menggunakan gambar, pastikan gambar terbaca.','verification',400)
                     if db.execute("SELECT 1 FROM sessions WHERE plate=? AND state!='COMPLETED'",(p,)).fetchone():
                         raise RuleError('Nopol masih memiliki sesi aktif.','duplicate_plate')
-                    registered=db.execute('SELECT vehicle_type FROM vehicle_categories WHERE plate=? LIMIT 1',(p,)).fetchone()
+                    registered=db.execute('SELECT owner, vehicle_type FROM vehicle_categories WHERE plate=? LIMIT 1',(p,)).fetchone()
                     kind=registered['vehicle_type'] if registered else data.get('vehicle_type','MOBIL')
                     if kind not in ('MOBIL','MOTOR'):raise RuleError('Pilih Mobil atau Motor.','vehicle',400)
                     settings=self.settings(db, loc_id)
@@ -354,8 +360,12 @@ class Store(ManagementMixin, CustomerAccessMixin):
                         raise RuleError('Area parkir penuh. Kendaraan ditolak.','full')
                     sid=uid('QP')
                     db.execute("INSERT INTO sessions(id,plate,entered_at,entered_by,state,vehicle_type,hourly_rate,location_id) VALUES(?,?,?,?,'IN_AREA',?,?,?)",(sid,p,now,actor,kind,settings['motor_rate' if kind=='MOTOR' else 'car_rate'],loc_id))
-                    self.audit(db,'ENTRY',sid,actor,now,data['image_source'])
-                    return {'session_id':sid}
+                    auto_linked = False
+                    if registered and registered['owner']:
+                        db.execute('INSERT OR IGNORE INTO customer_links(session_id, owner) VALUES(?,?)', (sid, registered['owner']))
+                        auto_linked = True
+                    self.audit(db,'ENTRY',sid,actor,now,data['image_source'],location_id=loc_id)
+                    return {'session_id':sid,'auto_linked':auto_linked}
                 return self._operation(db,'entry',data,actor,now,enter)
             if method=='POST' and path=='/api/officer/scan':
                 w,s=self._token_window(db,data.get('qr',''))

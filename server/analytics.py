@@ -73,7 +73,7 @@ def parking_analytics(store, db, query, now, location_id='LOC-DEFAULT'):
            WHERE s.location_id=? AND i.state='PAID' AND i.paid_at>=? AND i.paid_at<? GROUP BY i.payment_method''',
         (location_id, start, end),
     ):
-        if r['payment_method'] in ('QR_SIMULASI', 'MANUAL', 'EWALLET'):
+        if r['payment_method'] in ('QR_SIMULASI', 'MANUAL', 'EWALLET', 'KASIR', 'GRATIS_KASIR', 'BAYAR_NANTI'):
             payments[r['payment_method']]={'count':r['n'],'amount':r['amount']}
     events = defaultdict(int)
     if observed_start < end:

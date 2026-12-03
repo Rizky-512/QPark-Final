@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../data/remote_repository.dart';
 import '../common.dart';
 import '../remote_common.dart';
+import '../widgets/location_qr_poster.dart';
 
 class AdminPage extends StatefulWidget {
   const AdminPage({super.key, required this.args});
@@ -43,6 +44,7 @@ class _AdminPageState extends State<AdminPage> {
   bool active = true, busy = false, editing = false;
   String? editingPromoId;
   String promoType = 'PERCENT';
+  String promoTarget = 'PARKING';
   bool promoActive = true;
   DateTime promoStart = DateTime.now();
   DateTime promoEnd = DateTime.now().add(const Duration(days: 7));
@@ -222,6 +224,7 @@ class _AdminPageState extends State<AdminPage> {
       promoCode.clear();
       promoValue.text = '20';
       promoType = 'PERCENT';
+      promoTarget = 'PARKING';
       promoActive = true;
       promoStart = DateTime.now();
       promoEnd = DateTime.now().add(const Duration(days: 7));
@@ -267,6 +270,7 @@ class _AdminPageState extends State<AdminPage> {
         'code': promoCode.text,
         'discount_type': promoType,
         'discount_value': int.tryParse(promoValue.text),
+        'target': promoTarget,
         'starts_at': promoStart.millisecondsSinceEpoch / 1000,
         'ends_at': promoEnd.millisecondsSinceEpoch / 1000,
         'active': promoActive,
@@ -334,13 +338,25 @@ class _AdminPageState extends State<AdminPage> {
   Widget build(BuildContext context) {
     final service = widget.args.service;
     final isSuper = service.superadmin;
+    final currentLoc = locations
+        .where((l) => l['id'] == settingsLocationId)
+        .firstOrNull;
+    final currentLocId =
+        currentLoc?['id'] as String? ??
+        settingsLocationId ??
+        service.staffLocationId ??
+        'LOC-DEFAULT';
     final currentLocName =
-        locations
-            .where((l) => l['id'] == settingsLocationId)
-            .map((l) => l['name'] as String)
-            .firstOrNull ??
+        currentLoc?['name'] as String? ??
         service.staffLocationName ??
         'Area Parkir';
+    final currentLocAddress = (currentLoc?['address'] as String?) ?? '';
+    final currentMotorRate =
+        int.tryParse(motor.text) ??
+        (currentLoc?['rates']?['MOTOR'] as num?)?.toInt();
+    final currentCarRate =
+        int.tryParse(car.text) ??
+        (currentLoc?['rates']?['MOBIL'] as num?)?.toInt();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -354,6 +370,14 @@ class _AdminPageState extends State<AdminPage> {
         if (busy) const LinearProgressIndicator(),
         if (error != null)
           Text(error!, style: const TextStyle(color: AppColors.danger)),
+        LocationQrPosterCard(
+          locationId: currentLocId,
+          locationName: currentLocName,
+          address: currentLocAddress,
+          motorRate: currentMotorRate,
+          carRate: currentCarRate,
+        ),
+        const SizedBox(height: 24),
         if (isSuper) ...[
           SurfaceCard(
             child: Column(
@@ -632,8 +656,47 @@ class _AdminPageState extends State<AdminPage> {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Promo hanya tampil di Home pengendara selama waktu berlaku aktif.',
+                'Promo hanya tampil di Home pengendara selama waktu berlaku aktif. Cocok untuk Mall, Restoran, & Minimarket (termasuk Gratis Parkir & Gratis Charge EV).',
                 style: TextStyle(color: AppColors.muted, fontSize: 13),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ActionChip(
+                    key: const Key('preset-free-parking'),
+                    avatar: const Icon(Icons.local_parking_rounded, size: 16),
+                    label: const Text('Template Gratis Parkir'),
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                            promoTitle.text = 'Gratis Parkir Belanja / Resto';
+                            promoDesc.text =
+                                'Gratis parkir 100% untuk pengunjung yang bertransaksi di lokasi.';
+                            promoCode.text = 'GRATISPARKIR';
+                            promoType = 'PERCENT';
+                            promoTarget = 'PARKING';
+                            promoValue.text = '100';
+                          }),
+                  ),
+                  ActionChip(
+                    key: const Key('preset-free-ev'),
+                    avatar: const Icon(Icons.ev_station_rounded, size: 16),
+                    label: const Text('Template Gratis Charge EV'),
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                            promoTitle.text = 'Gratis Charge EV Pengunjung';
+                            promoDesc.text =
+                                'Gratis EV Charging 100% untuk tamu mall/restoran (plat biru terdaftar).';
+                            promoCode.text = 'EVGRATIS';
+                            promoType = 'PERCENT';
+                            promoTarget = 'EV';
+                            promoValue.text = '100';
+                          }),
+                  ),
+                ],
               ),
               const SizedBox(height: 14),
               TextField(
@@ -653,6 +716,19 @@ class _AdminPageState extends State<AdminPage> {
                   labelText: 'Deskripsi singkat',
                   hintText: 'Berlaku untuk pembayaran Dompet QPark',
                 ),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                key: ValueKey('promo-target-$promoTarget'),
+                isExpanded: true,
+                initialValue: promoTarget,
+                decoration: const InputDecoration(labelText: 'Berlaku untuk'),
+                items: const [
+                  DropdownMenuItem(value: 'PARKING', child: Text('Parkir Reguler')),
+                  DropdownMenuItem(value: 'EV', child: Text('Charge EV (Plat Biru)')),
+                  DropdownMenuItem(value: 'BOTH', child: Text('Parkir & Charge EV')),
+                ],
+                onChanged: busy ? null : (v) => setState(() => promoTarget = v!),
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(

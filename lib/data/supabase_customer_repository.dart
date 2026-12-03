@@ -42,6 +42,11 @@ class SupabaseCustomerRepository implements CustomerRepository {
         'Server belum merespons. Muat ulang kendaraan untuk memeriksa hasilnya.',
       );
     } on PostgrestException catch (error) {
+      if (error.code == '23505') {
+        throw const QParkException(
+          'Nopol ini sudah terdaftar pada akun Google lain dan tidak dapat didaftarkan ulang.',
+        );
+      }
       throw QParkException('Kendaraan gagal disimpan. Kode: ${error.code}.');
     }
   }
@@ -64,6 +69,11 @@ class SupabaseCustomerRepository implements CustomerRepository {
         'Server belum merespons. Muat ulang kendaraan untuk memeriksa hasilnya.',
       );
     } on PostgrestException catch (error) {
+      if (error.code == '23505') {
+        throw const QParkException(
+          'Nopol ini sudah terdaftar pada akun Google lain dan tidak dapat didaftarkan ulang.',
+        );
+      }
       throw QParkException('Kendaraan gagal diubah. Kode: ${error.code}.');
     }
   }

@@ -34,6 +34,10 @@ class CustomerAccessMixin:
         ev_promo = ev_promo_dispatch(self, db, method, path, query, data, token, now, owner)
         if ev_promo is not None:
             return ev_promo
+        from .retail_qr import retail_qr_dispatch
+        retail_res = retail_qr_dispatch(self, db, method, path, query, data, token, now, owner)
+        if retail_res is not None:
+            return retail_res
         from .vehicle_categories import category_request
         category = category_request(self, db, method, path, query, data, token, now, owner)
         if category is not None:

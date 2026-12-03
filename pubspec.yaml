@@ -18,6 +18,8 @@ dependencies:
   intl: any
   cupertino_icons: ^1.0.8
   share_plus: 13.3.1
+  pdf: ^3.11.3
+  web: ^1.1.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

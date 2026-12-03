@@ -22,6 +22,7 @@ class EvBookingPage extends StatefulWidget {
 class _EvBookingPageState extends State<EvBookingPage> {
   String? locationId;
   String? selectedPlate;
+  String? selectedPromoId;
   int durationHours = 1;
   bool busy = false;
 
@@ -49,6 +50,7 @@ class _EvBookingPageState extends State<EvBookingPage> {
         locationId: loc,
         plate: plate,
         durationHours: durationHours,
+        promoId: selectedPromoId,
       );
       if (!mounted) return;
       showMessage(
@@ -104,6 +106,30 @@ class _EvBookingPageState extends State<EvBookingPage> {
         final evAvail = (evInfo?['available'] as num?)?.toInt() ?? 0;
         final evTotal = (evInfo?['total'] as num?)?.toInt() ?? 0;
         final evRate = (evInfo?['rate'] as num?)?.toInt() ?? 10000;
+        final evPromos = service.promos
+            .where(
+              (p) =>
+                  p['location_id'] == activeLoc?['id'] &&
+                  (p['target'] == 'EV' || p['target'] == 'BOTH'),
+            )
+            .toList();
+        if (selectedPromoId != null &&
+            !evPromos.any((p) => p['id'] == selectedPromoId)) {
+          selectedPromoId = null;
+        }
+        final chosenPromo = evPromos
+            .where((p) => p['id'] == selectedPromoId)
+            .firstOrNull;
+        final rawCost = evRate * durationHours;
+        int evDiscount = 0;
+        if (chosenPromo != null) {
+          final val = (chosenPromo['discount_value'] as num?)?.toInt() ?? 0;
+          evDiscount = chosenPromo['discount_type'] == 'PERCENT'
+              ? (rawCost * val) ~/ 100
+              : val;
+          evDiscount = evDiscount.clamp(0, rawCost);
+        }
+        final finalCost = (rawCost - evDiscount).clamp(0, rawCost);
         final primary = Theme.of(context).colorScheme.primary;
 
         return Scaffold(
@@ -205,7 +231,10 @@ class _EvBookingPageState extends State<EvBookingPage> {
                                 }).toList(),
                                 onChanged: busy
                                     ? null
-                                    : (v) => setState(() => locationId = v),
+                                    : (v) => setState(() {
+                                        locationId = v;
+                                        selectedPromoId = null;
+                                      }),
                               ),
                             const SizedBox(height: 12),
                             Row(
@@ -362,11 +391,47 @@ class _EvBookingPageState extends State<EvBookingPage> {
                                     )
                                     .toList(),
                               ),
+                              if (evPromos.isNotEmpty) ...[
+                                const SizedBox(height: 14),
+                                DropdownButtonFormField<String?>(
+                                  key: ValueKey('ev-promo-$selectedPromoId'),
+                                  isExpanded: true,
+                                  initialValue: selectedPromoId,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Promo EV Charging (Opsional)',
+                                  ),
+                                  items: [
+                                    const DropdownMenuItem<String?>(
+                                      value: null,
+                                      child: Text('Tanpa promo'),
+                                    ),
+                                    ...evPromos.map(
+                                      (p) => DropdownMenuItem<String?>(
+                                        value: p['id'] as String,
+                                        child: Text(
+                                          '${p['title']} (${p['discount_type'] == 'PERCENT' ? '${p['discount_value']}%' : money((p['discount_value'] as num).toInt())})',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                  onChanged: busy
+                                      ? null
+                                      : (v) => setState(
+                                          () => selectedPromoId = v,
+                                        ),
+                                ),
+                              ],
                               const SizedBox(height: 14),
                               Text(
-                                'Estimasi biaya charging: ${money(evRate * durationHours)}',
-                                style: const TextStyle(
+                                finalCost == 0 && evDiscount > 0
+                                    ? 'Estimasi biaya charging: GRATIS (Rp0 · Promo Pengelola)'
+                                    : evDiscount > 0
+                                    ? 'Estimasi biaya charging: ${money(finalCost)} (hemat ${money(evDiscount)})'
+                                    : 'Estimasi biaya charging: ${money(finalCost)}',
+                                style: TextStyle(
                                   fontWeight: FontWeight.w800,
+                                  color: finalCost == 0 ? primary : null,
                                 ),
                               ),
                               const SizedBox(height: 14),

@@ -157,6 +157,7 @@ def list_locations_with_capacity(db, include_inactive=False):
 
 
 def wallet_view(db, owner):
+    from .retail_qr import postpaid_view
     row = db.execute('SELECT balance, updated_at FROM wallets WHERE owner=?', (owner,)).fetchone()
     balance = row['balance'] if row else 0
     txs = [
@@ -167,7 +168,7 @@ def wallet_view(db, owner):
             (owner,),
         ).fetchall()
     ]
-    return {'balance': balance, 'transactions': txs}
+    return {'balance': balance, 'transactions': txs, **postpaid_view(db, owner)}
 
 
 def wallet_dispatch(store, db, method, path, query, data, token, now, owner):

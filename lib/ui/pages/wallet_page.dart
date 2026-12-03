@@ -56,10 +56,33 @@ class _WalletPageState extends State<WalletPage> {
     }
   }
 
+  Future<void> _settlePostpaid(String method) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      final r = await widget.args.service.settlePostpaid(method: method);
+      if (!mounted) return;
+      final amt = (r['settled_amount'] as num?)?.toInt() ?? 0;
+      showMessage(
+        context,
+        amt > 0
+            ? 'Tagihan Bayar Nanti ${money(amt)} berhasil dilunasi!'
+            : 'Tidak ada tagihan tertunda.',
+      );
+    } catch (e) {
+      if (mounted) remoteError(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final service = widget.args.service;
     final txs = service.walletTransactions;
+    final unpaidBills = service.postpaidBills
+        .where((b) => b['status'] == 'UNPAID')
+        .toList();
     final primary = Theme.of(context).colorScheme.primary;
     final darkShade = Color.lerp(primary, Colors.black, 0.2)!;
     final balanceAndTopup = Column(
@@ -143,6 +166,103 @@ class _WalletPageState extends State<WalletPage> {
                 'Saldo simulasi untuk pembayaran parkir cepat lewat tombol Scan QR.',
                 style: TextStyle(color: Colors.white70, fontSize: 12),
               ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        SurfaceCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.schedule_send_rounded,
+                    color: unpaidBills.isNotEmpty ? AppColors.danger : primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Tagihan Bayar Nanti',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${money(service.postpaidTotal)} / ${money(service.postpaidLimit)}',
+                    key: const Key('postpaid-total'),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: unpaidBills.isNotEmpty
+                          ? AppColors.danger
+                          : primary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                unpaidBills.isEmpty
+                    ? 'Tidak ada tagihan tertunda. Anda dapat menggunakan Bayar Nanti hingga ${money(service.postpaidLimit)} agar langsung keluar tanpa antre.'
+                    : '${unpaidBills.length} tagihan parkir belum dilunasi. Lunasi agar limit Bayar Nanti kembali penuh.',
+                style: const TextStyle(color: AppColors.muted, fontSize: 12),
+              ),
+              if (unpaidBills.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                ...unpaidBills.map(
+                  (b) => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${b['plate']} · ${b['location_name'] ?? 'QPark'}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          money((b['amount'] as num?)?.toInt() ?? 0),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.danger,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      key: const Key('postpaid-settle-wallet'),
+                      onPressed: busy || !service.online
+                          ? null
+                          : () => _settlePostpaid('EWALLET'),
+                      icon: const Icon(Icons.account_balance_wallet_outlined),
+                      label: Text(
+                        'Lunasi pakai Dompet (${money(service.postpaidTotal)})',
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('postpaid-settle-qris'),
+                      onPressed: busy || !service.online
+                          ? null
+                          : () => _settlePostpaid('QR_SIMULASI'),
+                      icon: const Icon(Icons.qr_code_rounded),
+                      label: const Text('Lunasi QRIS Simulasi'),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
