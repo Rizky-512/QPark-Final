@@ -245,7 +245,7 @@ class _ShellState extends State<_Shell> {
       ? [
           ('Beranda', Icons.space_dashboard_outlined),
           ('Masuk', Icons.add_circle_outline),
-          ('Keluar', Icons.qr_code_scanner),
+          ('Keluar', Icons.exit_to_app_rounded),
           ('Riwayat', Icons.history),
           if (widget.service.admin) ('Kelola', Icons.manage_accounts_outlined),
           if (widget.service.admin) ('Analisis', Icons.bar_chart_rounded),
@@ -773,8 +773,13 @@ class _ShellState extends State<_Shell> {
                                     ),
                                     padding:
                                         (!service.officer && !wide && p.$1 == 0)
-                                        ? EdgeInsets.zero
-                                        : EdgeInsets.all(wide ? 32 : 16),
+                                        ? const EdgeInsets.only(bottom: 88)
+                                        : EdgeInsets.fromLTRB(
+                                            wide ? 32 : 16,
+                                            wide ? 32 : 16,
+                                            wide ? 32 : 16,
+                                            wide ? 32 : 96,
+                                          ),
                                     child: Align(
                                       alignment: Alignment.topCenter,
                                       child: ConstrainedBox(
@@ -792,6 +797,7 @@ class _ShellState extends State<_Shell> {
                       ),
                     ),
                     if (!service.officer &&
+                        wide &&
                         index == 0 &&
                         service.selected != null &&
                         !keyboardOpen)

@@ -1929,19 +1929,18 @@ class _DriverPageState extends State<DriverPage> {
                             description:
                                 'Masuk dengan Google untuk mengakses Dompet QPark, Bayar Nanti, Auto-Tiket (maks. 2 Mobil & 2 Motor), Scan QR, dan Book EV.',
                           )
-                        else ...[
+                        else if (service.selected != null) ...[
+                          SurfaceCard(
+                            key: const Key('desktop-ticket-panel'),
+                            child: CustomerTicketDetails(
+                              args: widget.args,
+                              active: widget.active,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                        ] else ...[
                           statusCard(),
                           const SizedBox(height: 20),
-                          if (service.selected != null) ...[
-                            SurfaceCard(
-                              key: const Key('desktop-ticket-panel'),
-                              child: CustomerTicketDetails(
-                                args: widget.args,
-                                active: widget.active,
-                              ),
-                            ),
-                            const SizedBox(height: 20),
-                          ],
                         ],
                         const SizedBox(height: 20),
                         CapacityCard(service),

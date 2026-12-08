@@ -37,6 +37,42 @@ class _PaymentPageState extends State<PaymentPage> {
     super.dispose();
   }
 
+  Future<void> quickPayWallet(Json ticket) async {
+    if (busy) return;
+    final service = widget.args.service;
+    setState(() => busy = true);
+    try {
+      final invResp = await service.post('/api/invoice', {
+        'session_id': ticket['id'],
+      });
+      final inv = invResp['invoice'] as Json?;
+      if (inv == null || !mounted) return;
+      final amount = (inv['amount'] as num? ?? 0).toInt();
+      if (service.walletBalance < amount) {
+        setState(() => invoiceId = inv['id'] as String?);
+        showMessage(
+          context,
+          'Saldo Dompet QPark (${money(service.walletBalance)}) kurang untuk tagihan ${money(amount)}. Silakan Top Up di tab Dompet atau pilih Bayar Nanti.',
+          error: true,
+        );
+        return;
+      }
+      final r = await service.payWithWallet(invoiceId: inv['id'] as String);
+      if (!mounted) return;
+      if (r['outcome'] == 'SUCCESS') {
+        setState(() => confirmedSessionId = ticket['id'] as String?);
+        showMessage(
+          context,
+          'Lunas pakai Dompet QPark (${money(amount)})! Anda bisa langsung keluar tanpa QR.',
+        );
+      }
+    } catch (e) {
+      if (mounted) remoteError(context, e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> invoice() async {
     final ticket = widget.args.service.ticket;
     if (ticket == null || busy) return;
@@ -310,24 +346,18 @@ class _PaymentPageState extends State<PaymentPage> {
                       : 'Tarif ${money((s['hourly_rate'] as num? ?? 7000).toInt())} per jam penuh, minimum satu jam. Sisa menit tidak dibulatkan ke atas.',
                 ),
                 const SizedBox(height: 12),
-                CheckboxListTile(
-                  key: const Key('payment-ready'),
-                  contentPadding: EdgeInsets.zero,
-                  value: ready,
-                  onChanged: busy ? null : (v) => setState(() => ready = v!),
-                  title: const Text(
-                    'Saya memastikan kendaraan siap keluar dalam 15 menit setelah pembayaran berhasil',
-                  ),
-                ),
-                const SizedBox(height: 12),
                 FilledButton.icon(
-                  key: const Key('invoice-open'),
-                  onPressed: ready && !busy && service.online ? invoice : null,
+                  key: const Key('payment-quick-ewallet'),
+                  onPressed: busy || !service.online
+                      ? null
+                      : () => quickPayWallet(s),
                   icon: busy
                       ? const ActionProgress()
-                      : const Icon(Icons.qr_code_rounded),
+                      : const Icon(Icons.account_balance_wallet_rounded),
                   label: Text(
-                    busy ? 'Memproses…' : 'Buka tagihan & QR pembayaran',
+                    busy
+                        ? 'Memproses…'
+                        : 'Bayar Cepat · Dompet QPark (${money(service.walletBalance)})',
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -447,6 +477,36 @@ class _PaymentPageState extends State<PaymentPage> {
                     service.postpaidUnpaidCount >= 1
                         ? 'Bayar Nanti terkunci (lunasi 1 tagihan aktif dulu)'
                         : 'Keluar Dulu · Bayar Nanti (Maks. 1 tagihan · 24 jam)',
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Divider(),
+                const SizedBox(height: 6),
+                Text(
+                  'Atau bayar lewat QRIS simulasi',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.muted,
+                  ),
+                ),
+                CheckboxListTile(
+                  key: const Key('payment-ready'),
+                  contentPadding: EdgeInsets.zero,
+                  value: ready,
+                  onChanged: busy ? null : (v) => setState(() => ready = v!),
+                  title: const Text(
+                    'Saya memastikan kendaraan siap keluar dalam 15 menit setelah pembayaran berhasil',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.tonalIcon(
+                  key: const Key('invoice-open'),
+                  onPressed: ready && !busy && service.online ? invoice : null,
+                  icon: busy
+                      ? const ActionProgress()
+                      : const Icon(Icons.qr_code_rounded),
+                  label: Text(
+                    busy ? 'Memproses…' : 'Buka tagihan & QR pembayaran',
                   ),
                 ),
                 if (current != null && ready) ...[

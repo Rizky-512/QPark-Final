@@ -25,5 +25,5 @@ OperationalStatus operationalStatus(Json session, double now) {
 String operationalLabel(OperationalStatus value) => switch (value) {
   OperationalStatus.unpaid => 'Belum bayar',
   OperationalStatus.paid => 'Sudah bayar',
-  OperationalStatus.authorized => 'Diizinkan keluar',
+  OperationalStatus.authorized => 'Siap keluar',
 };
