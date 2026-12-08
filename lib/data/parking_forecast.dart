@@ -121,6 +121,41 @@ class ParkingForecast {
 
     validationMetrics = evaluate(valid);
     testMetrics = evaluate(test);
+    // Collect read-only telemetry for technical ML visualizations (no math changes).
+    for (final r in test) {
+      final row = scaled(features(r));
+      final truth = (r[1] as num).toDouble();
+      final pred = ols.predict(row).clamp(0, capacity).toDouble();
+      testPairs.add([truth, pred]);
+    }
+    final gridSums = List.generate(7, (_) => List.filled(8, 0.0));
+    final gridCnts = List.generate(7, (_) => List.filled(8, 0));
+    for (final r in rows) {
+      final t = DateTime.fromMillisecondsSinceEpoch(
+        ((r[4] as num) * 1000).round(),
+        isUtc: true,
+      ).add(const Duration(hours: 7));
+      final dIdx = (t.weekday - 1).clamp(0, 6);
+      final hIdx = (t.hour ~/ 3).clamp(0, 7);
+      gridSums[dIdx][hIdx] += ((r[0] as num).toDouble() / capacity).clamp(0.0, 1.0);
+      gridCnts[dIdx][hIdx]++;
+    }
+    for (var d = 0; d < 7; d++) {
+      for (var h = 0; h < 8; h++) {
+        surfaceGrid[d][h] = gridCnts[d][h] == 0 ? 0.0 : gridSums[d][h] / gridCnts[d][h];
+      }
+    }
+    final zeroVec = List<double>.filled(12, 0)..[0] = 1.0;
+    final interceptPred = ols.predict(zeroVec);
+    for (var j = 1; j < 12; j++) {
+      final unit = List<double>.filled(12, 0)
+        ..[0] = 1.0
+        ..[j] = 1.0;
+      olsFeatureWeights.add(ols.predict(unit) - interceptPred);
+    }
+    if (logisticReady) {
+      logisticFeatureWeights.addAll(weights.sublist(1));
+    }
     if (!logisticReady) {
       for (final m in [validationMetrics, testMetrics]) {
         m.removeWhere(
@@ -179,6 +214,20 @@ class ParkingForecast {
     return sum;
   }
 
+  static const List<String> featureNames = [
+    'Okupansi N(t)',
+    'Masuk 30m',
+    'Keluar 30m',
+    'sin(Jam WIB)',
+    'cos(Jam WIB)',
+    'Hari Selasa',
+    'Hari Rabu',
+    'Hari Kamis',
+    'Hari Jumat',
+    'Hari Sabtu',
+    'Hari Minggu',
+  ];
+
   late final int capacity, current, samples;
   late final double targetTime;
   int trainCount = 0, validationCount = 0, testCount = 0;
@@ -186,6 +235,13 @@ class ParkingForecast {
   String reason = 'Riwayat belum cukup untuk membuat perkiraan.';
   String? logisticReason = 'Riwayat belum cukup.';
   Map<String, double> validationMetrics = {}, testMetrics = {};
+  final List<List<double>> testPairs = [];
+  final List<List<double>> surfaceGrid = List.generate(
+    7,
+    (_) => List.filled(8, 0.0),
+  );
+  final List<double> olsFeatureWeights = [];
+  final List<double> logisticFeatureWeights = [];
 }
 
 /// Rank-aware modified Gram-Schmidt OLS; constant/collinear columns are skipped.

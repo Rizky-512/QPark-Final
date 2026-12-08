@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../data/remote_repository.dart';
 import '../../data/parking_forecast.dart';
+import '../widgets/ml_technical_studio.dart';
 import '../widgets/vehicle_pie.dart';
 import '../common.dart';
 import '../remote_common.dart';
@@ -337,8 +338,11 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                 style: const TextStyle(color: AppColors.danger),
               ),
             ),
+          const SizedBox(height: 16),
+          MlTechnicalStudio(forecast: f),
           const SizedBox(height: 12),
           ExpansionTile(
+            key: const PageStorageKey('analytics-model-details'),
             tilePadding: EdgeInsets.zero,
             title: const Text('Tentang model & hasil pengujian'),
             children: [
