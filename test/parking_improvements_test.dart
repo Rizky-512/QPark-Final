@@ -51,7 +51,7 @@ void main() {
         'state': 'EXIT_AUTHORIZED',
         'authorization': {'expires_at': 2001},
       });
-    expect(status(s).title, 'Menunggu kendaraan keluar');
+    expect(status(s).title, 'Siap keluar · Tanpa QR');
     s['authorization'] = {'expires_at': 2000};
     expect(status(s).action, CustomerAction.payment);
     s.addAll({

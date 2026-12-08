@@ -618,4 +618,30 @@ def retail_qr_dispatch(store, db, method, path, query, data, token, now, owner):
 
         return store._operation(db, 'quick_complete', data, actor, now, do_quick_complete)
 
+    if path == '/api/customer/simulate-exit' and method == 'POST':
+        if owner is None:
+            raise RuleError('Identitas pelanggan diperlukan.', 'customer_identity', 401)
+
+        def do_simulate_exit():
+            sid = data.get('session_id')
+            s = store._session(db, sid)
+            owns_plate = db.execute(
+                'SELECT 1 FROM vehicle_categories WHERE plate=? AND owner=?',
+                (s['plate'], owner),
+            ).fetchone() is not None
+            if s.get('customer_key') and s['customer_key'] != owner and not owns_plate:
+                raise RuleError('Tiket parkir ini bukan milik akun Anda.', 'forbidden', 403)
+            if s['state'] == 'COMPLETED':
+                return {'session_id': sid, 'completed': True}
+            view = store._view(db, sid, now, include_qr=False)
+            if view['window_status'] != 'VALID':
+                raise RuleError('Selesaikan pembayaran atau aktifkan Bayar Nanti sebelum keluar.', 'not_paid', 409)
+            db.execute("UPDATE authorizations SET state='COMPLETED' WHERE session_id=? AND state='ACTIVE'", (sid,))
+            db.execute("UPDATE sessions SET state='COMPLETED', exited_at=?, exited_by=? WHERE id=?", (now, None, sid))
+            store.audit(db, 'EXIT', sid, owner, now, 'FREEFLOW_SIMULATED', location_id=s.get('location_id'))
+            return {'session_id': sid, 'completed': True}
+
+        res = store._operation(db, 'customer_simulate_exit', data, owner, now, do_simulate_exit)
+        return {**res, 'session': store._view(db, res['session_id'], now, include_qr=False), 'server_time': now}
+
     return None

@@ -632,6 +632,17 @@ class RemoteService extends ChangeNotifier {
     idempotent: true,
   );
 
+  Future<Json> simulateCustomerExit(String sessionId) async {
+    final r = await post('/api/customer/simulate-exit', {
+      'session_id': sessionId,
+    }, idempotent: true);
+    if (!disposed && r['session'] is Json) {
+      ticket = r['session'] as Json;
+      emit();
+    }
+    return r;
+  }
+
   Future<Json> payLater(String sessionId) async {
     final r = await post('/api/customer/pay-later', {
       'session_id': sessionId,

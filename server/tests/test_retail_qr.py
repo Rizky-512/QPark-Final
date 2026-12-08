@@ -345,6 +345,43 @@ class RetailQrTest(unittest.TestCase):
         )
         self.assertFalse(lookup_after['blocked'])
 
+    def test_customer_freeflow_simulate_exit_frees_slot(self):
+        self.store.dispatch(
+            'POST', '/api/customer/phone', {'phone': '081234567899'}, customer_key=self.cust_a
+        )
+        self.store.dispatch(
+            'POST', '/api/customer/vehicle-type',
+            {'plate': 'AB7788FF', 'vehicle_type': 'MOBIL', 'is_ev': False},
+            customer_key=self.cust_a,
+        )
+        e = self.store.dispatch(
+            'POST', '/api/officer/entry',
+            {'plate': 'AB7788FF', 'vehicle_type': 'MOBIL', 'verified': True, 'image_source': 'manual', 'operation_key': 'ff-entry-01'},
+            token=self.petugas_e,
+        )
+        # Cannot simulate exit before paying or activating Bayar Nanti
+        with self.assertRaises(RuleError) as ctx_unpaid:
+            self.store.dispatch(
+                'POST', '/api/customer/simulate-exit',
+                {'session_id': e['session']['id'], 'operation_key': 'ff-sim-fail'},
+                customer_key=self.cust_a,
+            )
+        self.assertEqual(ctx_unpaid.exception.code, 'not_paid')
+
+        # Activate Bayar Nanti -> simulate free-flow exit -> COMPLETED & slot +1
+        self.store.dispatch(
+            'POST', '/api/customer/pay-later',
+            {'session_id': e['session']['id'], 'operation_key': 'ff-pl-01'},
+            customer_key=self.cust_a,
+        )
+        sim = self.store.dispatch(
+            'POST', '/api/customer/simulate-exit',
+            {'session_id': e['session']['id'], 'operation_key': 'ff-sim-ok'},
+            customer_key=self.cust_a,
+        )
+        self.assertTrue(sim['completed'])
+        self.assertEqual(sim['session']['state'], 'COMPLETED')
+
 
 if __name__ == '__main__':
     unittest.main()

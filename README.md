@@ -1,61 +1,50 @@
-# QPark - Parkir Mobil dan Motor
+# QPark — Sistem Parkir Digital Cerdas (Mobile & Web)
 
-Polesan tampilan terbaru: palet netral dengan identitas hijau, transisi tab yang mempertahankan formulir, indikator proses, serta rincian biaya yang lebih ringkas. Baca [catatan tampilan dan pengujian](docs/POLESAN_TAMPILAN.md).
+QPark adalah ekosistem parkir digital cerdas berbasis Flutter (Android APK & Web) dan Supabase untuk mengatasi kemacetan pintu keluar (*exit congestion*) serta ketidakpastian sisa slot Mobil, Motor, dan EV Charging pada **Mall, Restoran/Tenant, Gedung Perkantoran, dan Kompleks Komersial**.
 
-Pembaruan alur: QR penghubung tiket, status pelanggan dan rincian biaya, filter petugas dengan akses transaksi langsung, bukti transaksi, serta lingkungan pengujian terpisah dan CI. Lihat [panduan alur dan lingkungan](docs/PENINGKATAN_UX_DAN_ENVIRONMENT.md).
+- **Web Live (Vercel):** https://q-park-final.vercel.app
+- **Unduh APK Android (GitHub Releases):** https://github.com/Rizky-512/QPark-Final/releases/tag/v1.0.0
 
-Pembaruan prototipe: akses tiket terikat pelanggan, kode penghubung petugas, polling adaptif, pemulihan transaksi dan backup lokal otomatis. Baca [panduan pemasangan dan pemulihan](docs/KEANDALAN_PROTOTIPE.md). Supabase memerlukan migrasi `202610310001_customer_access.sql`; perubahan source/build tidak memasangnya otomatis.
+## Fitur Utama
 
-
-Revisi lanjutan dari QPark Flutter yang sama. Styling hijau dan komponen tema dipertahankan. Pembayaran QR tetap tersedia; input kendaraan manual, pembayaran manual, admin, dan riwayat dipulihkan sesuai permintaan terbaru.
-
-Beranda publik menampilkan sisa slot Mobil dan Motor tanpa login. Login customer bersifat opsional; akses admin/petugas tetap dilindungi. Menu **Analisis** tersedia khusus admin. Lihat [panduan kapasitas terpisah](docs/KAPASITAS_TERPISAH.md). Login Google dan penyimpanan nopol per akun melalui Supabase tersedia saat build diberi konfigurasi project. Lihat [panduan Supabase](docs/SUPABASE_MIGRASI.md) dan [perubahan v5](docs/PERUBAHAN_V5.md).
+- **Cek Sisa Slot Real-Time Tanpa Login:** Mode Tamu langsung melihat sisa slot Mobil, Motor, EV Charging, dan promo aktif lintas lokasi.
+- **1× Login Google & Auto-Tiket:** Klaim maks. 2 Mobil & 2 Motor (nopol unik global). Begitu petugas mencatat masuk, tiket otomatis muncul di HP pengendara tanpa karcis kertas.
+- **OCR Plat Nomor On-Device (Masuk & Tracking Keluar Tanpa Palang):** Petugas memfoto plat nomor secara lokal (Google ML Kit, gratis tanpa API AI) untuk masuk maupun **Tracking Plat Keluar (Free-Flow)** sehingga slot otomatis bertambah `+1` tanpa antre QR keluar.
+- **Pembayaran Anti-Macet 3 Jalur + Struk PDF:** Mendukung **Dompet QPark / QRIS**, **Kasir Tenant** (validasi belanja → Gratis Parkir / Gratis Charge EV), dan **Bayar Nanti (limit Rp25.000)** dengan 4 lapis pengaman (wajib no. HP aktif, maks. 1 tagihan berjalan, auto-debit otomatis saat Top Up, dan tenggat 1×24 jam + *auto-block* di layar masuk petugas).
+- **Machine Learning & AI API (Menu Analisis Pengelola):** Prediksi okupansi 30 menit ke depan menggunakan **Regresi Linear (OLS)** & **Regresi Logistik** yang dilatih dari data historis Supabase, dilengkapi tombol **Jelaskan dengan AI** (Supabase Edge Function + Google Gemini).
 
 ## Jalankan tanpa IDE
 
 1. Ekstrak seluruh ZIP ke folder biasa.
 2. Pasang Python **3.10+** dan pastikan perintah `py` atau `python` tersedia.
 3. Buka **`buka_web.bat`**. Biarkan terminal terbuka.
-4. Browser membuka `http://localhost:7357`. Halaman pertama menampilkan sisa slot Mobil dan Motor. Login atau Coba sebagai customer demo hanya diperlukan untuk fitur pribadi.
-5. Pilih **Login admin / petugas** untuk masuk menggunakan akun berikut.
+4. Browser membuka `http://localhost:7357`. Halaman pertama menampilkan sisa slot Mobil, Motor, dan EV tanpa login.
+5. Pilih **Login admin / petugas** untuk masuk menggunakan akun demo berikut.
 
 | Peran | Username | Password awal |
 |---|---|---|
-| Admin | `admin` | `admin123` |
-| Petugas | `petugas` | `petugas123` |
-| Customer demo | Tanpa akun | Pilih tombol demo |
+| Admin / Pengelola | `admin` | `admin123` |
+| Petugas / Kasir | `petugas` | `petugas123` |
+| Pengendara | Login Google 1× / Demo | Pilih tombol Login |
 
-Password awal ini merupakan akun demo yang diminta untuk prototipe. Admin dapat mengubah password melalui **Kelola → Ubah akun**. Password disimpan sebagai hash bersalt. Perubahan password/peran/status mencabut sesi login akun yang bersangkutan.
-
-Paket menyertakan build web terbaru. Flutter SDK tidak diperlukan untuk menjalankan build bawaan yang belum diubah. Jika source diubah, launcher meminta Flutter SDK untuk membangun ulang. Linux/macOS: `python3 scripts/launch.py --open`. Port alternatif: `py -3 scripts/launch.py --port 7360 --open`.
+Password awal ini merupakan akun demo untuk prototipe. Admin dapat mengubah password melalui **Kelola → Ubah akun**. Paket menyertakan build web terbaru di `rilis/web`. Linux/macOS: `python3 scripts/launch.py --open`. Port alternatif: `py -3 scripts/launch.py --port 7360 --open`.
 
 ## Fitur setiap peran
 
 | Peran | Fitur |
 |---|---|
-| Pengendara | Login Google dan nopol tersinkron lewat Supabase (atau mode demo lokal), lihat ketersediaan, tiket otomatis, pembayaran QR simulasi, QR keluar, riwayat nopol yang dipilih |
-| Petugas | Catat mobil/motor, input manual atau gambar, verifikasi kendaraan, monitor aktif, konfirmasi pembayaran manual, uang diterima/kembalian, verifikasi QR keluar, konfirmasi lewat, seluruh riwayat |
-| Admin | Semua fitur operasional petugas dan riwayat; pengaturan tarif/kapasitas; tambah/ubah akun admin atau petugas, password, dan status aktif |
+| Tamu (Tanpa Login) | Cek sisa slot Mobil, Motor, EV Charging, dan promo aktif real-time |
+| Pengendara | 1× Login Google, klaim nopol unik (maks. 2 Mobil & 2 Motor), Auto-Tiket, Dompet QPark, Bayar Nanti (4 pengaman), Booking EV plat biru, Simulasi Keluar (tanpa QR keluar), Bukti Transaksi PDF |
+| Petugas & Kasir | Catat masuk via OCR foto plat nomor on-device (dengan auto-block tunggakan >24 jam), **Tracking Plat Keluar (OCR / Simulasi Slot +1)**, Mode Kasir Tenant (validasi promo belanja), Bayar tunai/manual, seluruh riwayat |
+| Pengelola / Admin | Semua fitur petugas; atur tarif/kapasitas/promo time-gated; kelola akun staf; Poster QR PDF tenant (opsional); serta menu **Analisis** (ML Regresi Linear & Logistik + AI Gemini) |
 
-Riwayat menyediakan pencarian nopol untuk staf, filter jenis kendaraan/metode pembayaran/tanggal masuk, total pembayaran, dan halaman berikut/sebelumnya. Pelanggan hanya melihat nopol yang dipilih pada Beranda. Tiket dan riwayat pelanggan sekarang dibatasi ke sesi yang sudah dihubungkan petugas melalui kode sementara; mengetik nopol saja tidak memberikan akses. Riwayat lama tetap dapat dilihat petugas.
+## Alur Singkat Penggunaan (End-to-End Free-Flow)
 
-## Alur manual paling mudah
+1. **Masuk:** Petugas login (`petugas / petugas123`), buka menu **Masuk**, foto plat nomor dengan **OCR on-device** (atau ketik manual), lalu konfirmasi. Sisa slot otomatis berkurang dan **Auto-Tiket** langsung muncul di HP pengendara.
+2. **Bayar / Validasi:** Pengendara membayar lewat **Dompet QPark**, **Kasir Tenant** (menu **Keluar → Kasir**), atau memilih **Bayar Nanti** (limit Rp25.000, tenggat 1×24 jam). Status berubah menjadi **Siap keluar · Tanpa QR**.
+3. **Tracking Keluar (Tanpa Palang · Slot +1):** Saat kendaraan keluar, petugas membuka **Keluar → Tracking plat** untuk memfoto plat keluar (OCR) atau klik **Simulasi Keluar (Slot +1)** (pengendara juga dapat menekan **Simulasi Sudah Keluar** untuk demo mandiri). Status menjadi `COMPLETED`, slot otomatis `+1`, **Struk PDF** siap diunduh, dan riwayat langsung memperbarui analitik ML + AI.
 
-1. Petugas masuk dengan `petugas / petugas123`.
-2. Menu **Masuk** → ketik nopol; kategori tersimpan dipilih otomatis, atau pilih **Masuk Mobil** / **Masuk Motor** untuk nopol belum terdaftar → centang verifikasi → **Verifikasi & terima kendaraan**.
-3. Foto tidak wajib pada mode manual. Jika ingin memakai kamera/foto uji, aktifkan **Gunakan gambar kendaraan**, pilih gambar, dan centang gambar terbaca.
-4. Menu **Keluar → Bayar manual** → pilih kendaraan aktif → **Muat tagihan manual**.
-5. Isi uang diterima dengan angka tanpa titik, misalnya `10000`. Kembalian dihitung otomatis.
-6. Ketik nopol kendaraan fisik dan centang pencocokan. Pilih **Bayar manual & izinkan keluar**, lalu konfirmasi setelah uang diterima.
-7. Gerbang disimulasikan terbuka. Setelah kendaraan lewat, klik **Kendaraan sudah keluar → Ya, sudah keluar**. Kapasitas baru dilepas pada tahap ini.
-
-Jika pembayaran QR sudah berhasil, muat ulang tagihan manual: jumlah baru menjadi nol dan petugas cukup memverifikasi lalu memberi izin. Sistem menolak tagihan manual lama yang telah dilunasi melalui QR agar pembayaran tidak tercatat dua kali.
-
-## Alur QR tetap tersedia
-
-Pengendara menyimpan nopol dan membuat kode; petugas mencatat masuk lalu menghubungkan kode setelah verifikasi kendaraan. Tiket muncul di Beranda. Pelanggan membuka Tiket, menyatakan siap keluar, membuka tagihan, dan menekan Simulasi berhasil. QR keluar diperiksa petugas, nopol dicocokkan, izin diberikan, lalu kendaraan lewat dikonfirmasi.
-
-Pembayaran QRIS dan gerbang masih **simulasi**, tanpa perpindahan uang nyata. Input uang manual adalah pencatatan pembayaran yang diterima petugas di luar aplikasi.
+Pembayaran QRIS, Dompet QPark, dan deteksi keluar bersifat **simulasi prototipe** tanpa perpindahan uang nyata.
 
 ## Tarif dan kapasitas awal
 

@@ -1,13 +1,15 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import '../widgets/qr_scanner_page.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../data/remote_repository.dart';
+import '../../domain/operational_status.dart';
+import '../../logic/plate_ocr.dart';
 import '../common.dart';
 import '../remote_common.dart';
 import 'cashier_checkout_section.dart';
 import 'manual_payment_page.dart';
 
-enum _ExitTab { qr, cashier, manual }
+enum _ExitTab { plate, cashier, manual }
 
 class ExitPage extends StatefulWidget {
   const ExitPage({
@@ -27,18 +29,25 @@ class ExitPage extends StatefulWidget {
 
 class _ExitPageState extends State<ExitPage>
     with AutomaticKeepAliveClientMixin {
-  final token = TextEditingController(), plate = TextEditingController();
-  final tokenScroll = ScrollController(keepScrollOffset: false);
-  Json? scanned;
-  String? scannedToken;
-  bool matched = false, busy = false;
-  _ExitTab tab = _ExitTab.qr;
+  final plateInput = TextEditingController();
+  bool busy = false;
+  bool scanningOcr = false;
+  String? ocrStatus;
+  bool ocrSuccess = false;
+  String? checkedPlate;
+  String? completingId;
+  String? lastExitedPlate;
+  String? manualSessionId;
+  _ExitTab tab = _ExitTab.plate;
   Timer? ticker;
+
   @override
   bool get wantKeepAlive => true;
+
   @override
   void initState() {
     super.initState();
+    manualSessionId = widget.sessionId;
     if (widget.sessionId != null) tab = _ExitTab.manual;
     ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && widget.active && widget.args.service.foreground) {
@@ -50,302 +59,451 @@ class _ExitPageState extends State<ExitPage>
   @override
   void didUpdateWidget(covariant ExitPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.requestId != oldWidget.requestId) tab = _ExitTab.manual;
+    if (widget.requestId != oldWidget.requestId) {
+      manualSessionId = widget.sessionId;
+      tab = _ExitTab.manual;
+    }
   }
 
   @override
   void dispose() {
-    token.dispose();
-    tokenScroll.dispose();
-    plate.dispose();
+    plateInput.dispose();
     ticker?.cancel();
     super.dispose();
   }
 
-  Future<void> camera() async {
-    final value = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => QrScannerPage(
-          title: 'Pindai QR keluar',
-          accepts: (value) => value.startsWith('QPX.'),
-        ),
-      ),
-    );
-    if (value != null && mounted) {
-      token.text = value;
-      await scan();
+  String _norm(String raw) => raw.toUpperCase().replaceAll(RegExp(r'\s+'), '');
+
+  Json? _findSessionByPlate(String rawPlate) {
+    final target = _norm(rawPlate);
+    if (target.isEmpty) return null;
+    for (final s in widget.args.service.sessions) {
+      if (_norm(s['plate'] as String? ?? '') == target) return s;
     }
+    return null;
   }
 
-  Future<void> scan() async {
-    if (busy) return;
-    setState(() {
-      busy = true;
-      scanned = null;
-      scannedToken = null;
-      matched = false;
-      plate.clear();
-    });
+  bool _isPayLater(Json s) {
+    final invoices = (s['invoices'] as List? ?? const []).cast<Json>();
+    return invoices.any(
+      (i) => i['state'] == 'PAID' && i['payment_method'] == 'BAYAR_NANTI',
+    );
+  }
+
+  Future<void> _scanPlateExit(ImageSource kind) async {
+    if (busy || scanningOcr) return;
     try {
-      final value = token.text.trim();
-      final r = await widget.args.service.post('/api/officer/scan', {
-        'qr': value,
+      final image = await ImagePicker().pickImage(
+        source: kind,
+        maxWidth: 1600,
+        imageQuality: 90,
+      );
+      if (image == null || !mounted) return;
+      setState(() {
+        scanningOcr = true;
+        ocrStatus = 'Membaca plat nomor keluar (OCR on-device)…';
+        ocrSuccess = false;
       });
-      if (mounted) {
+      final ocr = await recognizePlateFromImagePath(image.path);
+      if (!mounted) return;
+      if (!ocr.supported) {
         setState(() {
-          scanned = r['session'] as Json;
-          scannedToken = value;
+          scanningOcr = false;
+          ocrSuccess = false;
+          ocrStatus =
+              'OCR otomatis aktif di perangkat Android/iOS. Ketik atau pilih plat di bawah untuk simulasi keluar.';
+        });
+        return;
+      }
+      if (ocr.plate != null) {
+        plateInput.text = ocr.plate!;
+        setState(() {
+          scanningOcr = false;
+          ocrSuccess = true;
+          checkedPlate = ocr.plate!;
+          ocrStatus = 'Plat keluar terbaca otomatis: ${ocr.plate!}.';
+        });
+      } else {
+        setState(() {
+          scanningOcr = false;
+          ocrSuccess = false;
+          ocrStatus = ocr.rawText.isEmpty
+              ? 'Plat tidak terbaca jelas. Foto ulang lebih dekat atau ketik nopol.'
+              : 'Format plat belum dikenali ("${ocr.rawText.replaceAll('\n', ' ')}"). Ketik/koreksi nopol di bawah.';
         });
       }
-    } catch (e) {
-      if (mounted) remoteError(context, e);
-    } finally {
-      if (mounted) setState(() => busy = false);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          scanningOcr = false;
+          ocrStatus = null;
+        });
+        showMessage(
+          context,
+          'Gambar belum dapat dibuka. Izinkan akses kamera atau pilih dari galeri.',
+          error: true,
+        );
+      }
     }
   }
 
-  Json? get live {
-    if (scanned == null) return null;
-    final current = widget.args.service.sessions.where(
-      (s) => s['id'] == scanned!['id'],
-    );
-    return current.isEmpty ? scanned : current.first;
-  }
-
-  Future<void> authorize() async {
-    if (busy || !matched) return;
-    setState(() => busy = true);
+  Future<void> _completeFreeFlowExit(Json s) async {
+    final sid = s['id'] as String;
+    final plate = s['plate'] as String? ?? '';
+    if (completingId != null || busy) return;
+    setState(() {
+      completingId = sid;
+      busy = true;
+    });
     try {
-      final r = await widget.args.service.post('/api/officer/authorize', {
-        'qr': scannedToken,
-        'plate': plate.text,
-        'verified': matched,
-      }, idempotent: true);
+      await widget.args.service.quickCompleteSession(sid);
       if (mounted) {
-        setState(() => scanned = r['session'] as Json);
+        setState(() {
+          lastExitedPlate = plate;
+          if (_norm(checkedPlate ?? '') == _norm(plate)) {
+            checkedPlate = null;
+            plateInput.clear();
+          }
+        });
         showMessage(
           context,
-          'Gerbang simulasi terbuka. Konfirmasi setelah kendaraan lewat.',
+          'Kendaraan $plate terdeteksi keluar (tanpa palang). Kapasitas slot otomatis +1.',
         );
       }
     } catch (e) {
       if (mounted) remoteError(context, e);
     } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  Future<void> finish(bool complete) async {
-    final s = live;
-    if (s == null || s['authorization'] == null || busy) return;
-    if (complete &&
-        !await confirm(
-          context,
-          title: 'Kendaraan sudah lewat?',
-          body:
-              'Konfirmasi hanya setelah kendaraan benar-benar meninggalkan area.',
-          action: 'Ya, sudah keluar',
-        )) {
-      return;
-    }
-    if (!mounted) return;
-    setState(() => busy = true);
-    try {
-      final r = await widget.args.service
-          .post('/api/officer/${complete ? 'complete' : 'cancel'}', {
-            'session_id': s['id'],
-            'authorization_id': s['authorization']['id'],
-            'passed': complete,
-          }, idempotent: true);
       if (mounted) {
-        setState(() => scanned = r['session'] as Json);
-        showMessage(
-          context,
-          complete
-              ? 'Sesi selesai. Kapasitas sudah diperbarui.'
-              : 'Izin dibatalkan. Kendaraan tetap tercatat di dalam.',
-        );
+        setState(() {
+          completingId = null;
+          busy = false;
+        });
       }
-    } catch (e) {
-      if (mounted) remoteError(context, e);
-    } finally {
-      if (mounted) setState(() => busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final service = widget.args.service, s = live;
-    final authorized =
-        s?['state'] == 'EXIT_AUTHORIZED' &&
-        s?['authorization'] != null &&
-        service.serverNow < (s!['authorization']['expires_at'] as num);
-    final qrContent = Column(
+    final service = widget.args.service;
+    final matched = checkedPlate == null
+        ? null
+        : _findSessionByPlate(checkedPlate!);
+    final readyToExit = service.sessions.where((s) {
+      final st = operationalStatus(s, service.serverNow);
+      return st == OperationalStatus.paid || st == OperationalStatus.authorized;
+    }).toList();
+
+    final plateContent = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const PageHeading(
-          'Verifikasi keluar',
-          'Pindai QR keluar lalu cocokkan dengan kendaraan di pintu keluar.',
+          'Tracking plat keluar (tanpa palang)',
+          'Foto plat kendaraan keluar dengan OCR atau klik simulasi keluar. Jika sudah Lunas / Bayar Nanti, slot otomatis bertambah +1 tanpa QR keluar.',
         ),
+        if (lastExitedPlate != null) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.successBackground,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: AppColors.primary.withValues(alpha: 0.35),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.check_circle_rounded,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Kendaraan $lastExitedPlate terdeteksi keluar · Slot parkir otomatis +1.',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
         SurfaceCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              FilledButton.icon(
-                key: const Key('scan-camera'),
-                onPressed: busy || !service.online ? null : camera,
-                icon: const Icon(Icons.qr_code_scanner),
-                label: const Text('Pindai QR dengan kamera'),
+              Text(
+                'Kamera Tracking Plat Keluar (OCR)',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
               ),
-              const SizedBox(height: 20),
-              ExpansionTile(
-                key: const PageStorageKey('exit-token-help'),
-                tilePadding: EdgeInsets.zero,
-                title: const Text('Kamera tidak tersedia?'),
-                subtitle: const Text('Gunakan token QR untuk bantuan demo.'),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
                 children: [
-                  TextField(
-                    key: const Key('exit-token'),
-                    controller: token,
-                    scrollController: tokenScroll,
-                    enabled: !busy,
-                    onChanged: (_) => setState(() {
-                      scanned = null;
-                      scannedToken = null;
-                      matched = false;
-                    }),
-                    decoration: const InputDecoration(
-                      labelText: 'Token manual · bantuan demonstrasi',
-                      helperText:
-                          'Tempel token QR keluar jika kamera tidak tersedia.',
-                      helperMaxLines: 3,
+                  FilledButton.icon(
+                    key: const Key('exit-ocr-camera'),
+                    onPressed: busy || scanningOcr || !service.online
+                        ? null
+                        : () => _scanPlateExit(ImageSource.camera),
+                    icon: scanningOcr
+                        ? const ActionProgress()
+                        : const Icon(Icons.camera_alt_rounded),
+                    label: Text(
+                      scanningOcr
+                          ? 'Membaca plat…'
+                          : 'Foto Plat Keluar (OCR)',
                     ),
                   ),
-                  const SizedBox(height: 12),
                   OutlinedButton.icon(
-                    key: const Key('exit-scan'),
-                    onPressed: busy || !service.online ? null : scan,
-                    icon: const Icon(Icons.search),
-                    label: Text(busy ? 'Memeriksa…' : 'Periksa QR / token'),
+                    key: const Key('exit-ocr-gallery'),
+                    onPressed: busy || scanningOcr || !service.online
+                        ? null
+                        : () => _scanPlateExit(ImageSource.gallery),
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('Foto dari Galeri'),
                   ),
                 ],
+              ),
+              if (ocrStatus != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: ocrSuccess
+                        ? AppColors.successBackground
+                        : AppColors.background,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    ocrStatus!,
+                    style: TextStyle(
+                      fontWeight: ocrSuccess ? FontWeight.w700 : null,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              TextField(
+                key: const Key('exit-plate-input'),
+                controller: plateInput,
+                enabled: !busy,
+                textCapitalization: TextCapitalization.characters,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (v) => setState(() => checkedPlate = v.trim()),
+                decoration: const InputDecoration(
+                  labelText: 'Nopol kendaraan keluar (OCR / simulasi)',
+                  hintText: 'Contoh: AB 1234 XY',
+                  prefixIcon: Icon(Icons.directions_car_outlined),
+                ),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.tonalIcon(
+                key: const Key('exit-plate-check'),
+                onPressed:
+                    busy || !service.online || _norm(plateInput.text).isEmpty
+                    ? null
+                    : () => setState(() => checkedPlate = plateInput.text.trim()),
+                icon: const Icon(Icons.radar_rounded),
+                label: const Text('Periksa status keluar nopol'),
               ),
             ],
           ),
         ),
-        if (s != null) ...[
-          const SizedBox(height: 24),
+        if (checkedPlate != null && checkedPlate!.isNotEmpty) ...[
+          const SizedBox(height: 16),
           SurfaceCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SessionSummary(s),
-                const SizedBox(height: 20),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: authorized
-                        ? AppColors.successBackground
-                        : AppColors.background,
-                    borderRadius: BorderRadius.circular(12),
+            child: matched == null
+                ? EmptyState(
+                    title: 'Nopol ${_norm(checkedPlate!)} tidak sedang aktif',
+                    description:
+                        'Kendaraan belum tercatat masuk atau sudah berstatus keluar di lokasi ini.',
+                  )
+                : Builder(
+                    builder: (context) {
+                      final st = operationalStatus(matched, service.serverNow);
+                      final canExit =
+                          st == OperationalStatus.paid ||
+                          st == OperationalStatus.authorized;
+                      final payLater = _isPayLater(matched);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: canExit
+                                  ? AppColors.successBackground
+                                  : Colors.amber.shade50,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  canExit
+                                      ? Icons.verified_rounded
+                                      : Icons.warning_amber_rounded,
+                                  color: canExit
+                                      ? AppColors.primary
+                                      : Colors.amber.shade800,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    canExit
+                                        ? (payLater
+                                              ? 'BAYAR NANTI AKTIF · SIAP KELUAR (FREE-FLOW)'
+                                              : 'LUNAS · SIAP KELUAR (FREE-FLOW)')
+                                        : 'BELUM LUNAS · Selesaikan pembayaran di Kasir atau Bayar Manual.',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          SessionSummary(matched),
+                          const SizedBox(height: 14),
+                          if (canExit)
+                            FilledButton.icon(
+                              key: const Key('exit-plate-complete'),
+                              onPressed: busy || !service.online
+                                  ? null
+                                  : () => _completeFreeFlowExit(matched),
+                              icon: completingId == matched['id']
+                                  ? const ActionProgress()
+                                  : const Icon(Icons.check_circle_outline),
+                              label: const Text(
+                                'Simulasi Terdeteksi Keluar · Slot +1',
+                              ),
+                            )
+                          else
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 10,
+                              children: [
+                                FilledButton.icon(
+                                  onPressed: () =>
+                                      setState(() => tab = _ExitTab.cashier),
+                                  icon: const Icon(Icons.point_of_sale_rounded),
+                                  label: const Text('Buka Kasir Tenant'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: () => setState(() {
+                                    manualSessionId = matched['id'] as String?;
+                                    tab = _ExitTab.manual;
+                                  }),
+                                  icon: const Icon(Icons.payments_outlined),
+                                  label: const Text('Bayar Tunai / Manual'),
+                                ),
+                              ],
+                            ),
+                        ],
+                      );
+                    },
                   ),
-                  child: Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    children: [
-                      Icon(
-                        authorized ? Icons.lock_open : Icons.lock_outline,
-                        color: AppColors.primary,
-                      ),
-                      Text(
-                        authorized
-                            ? 'Gerbang simulasi: TERBUKA'
-                            : 'Gerbang simulasi: TERTUTUP',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                if (authorized) ...[
-                  Text(
-                    'Sisa persetujuan: ${remaining(s['authorization']['expires_at'], service.serverNow)}',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const Text(
-                    'Kapasitas tetap terpakai sampai kendaraan dikonfirmasi lewat.',
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    key: const Key('exit-complete'),
-                    onPressed: busy || !service.online
-                        ? null
-                        : () => finish(true),
-                    child: const Text('Kendaraan sudah keluar'),
-                  ),
-                  const SizedBox(height: 12),
-                  OutlinedButton(
-                    onPressed: busy || !service.online
-                        ? null
-                        : () => finish(false),
-                    child: const Text('Batal izin · kendaraan belum lewat'),
-                  ),
-                ] else if (s['state'] != 'COMPLETED') ...[
-                  TextField(
-                    key: const Key('exit-plate'),
-                    controller: plate,
-                    enabled: !busy,
-                    textCapitalization: TextCapitalization.characters,
-                    onChanged: (_) => setState(() => matched = false),
-                    decoration: const InputDecoration(
-                      labelText: 'Nopol kendaraan di depan petugas',
-                      helperText:
-                          'Ketik dari kendaraan fisik; harus sama dengan tiket.',
-                      helperMaxLines: 3,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  CheckboxListTile(
-                    key: const Key('exit-match'),
-                    contentPadding: EdgeInsets.zero,
-                    value: matched,
-                    onChanged: busy
-                        ? null
-                        : (v) => setState(() => matched = v!),
-                    title: const Text(
-                      'Saya telah mencocokkan nopol tiket dengan kendaraan',
-                    ),
-                  ),
-                  FilledButton(
-                    key: const Key('exit-authorize'),
-                    onPressed:
-                        busy ||
-                            !matched ||
-                            !service.online ||
-                            scannedToken == null
-                        ? null
-                        : authorize,
-                    child: const Text('Izinkan keluar'),
-                  ),
-                ] else
-                  const Text('Sesi selesai. Pindai QR kendaraan berikutnya.'),
-              ],
-            ),
           ),
         ],
+        const SizedBox(height: 20),
+        SurfaceCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Kendaraan Siap Keluar (Lunas / Bayar Nanti)',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Klik simulasi untuk menandai kendaraan sudah melintas keluar tanpa palang agar kapasitas slot otomatis +1.',
+                style: TextStyle(color: AppColors.muted, fontSize: 13),
+              ),
+              const SizedBox(height: 14),
+              if (readyToExit.isEmpty)
+                const EmptyState(
+                  title: 'Belum ada kendaraan siap keluar',
+                  description:
+                      'Kendaraan yang sudah lunas via Dompet/Kasir atau mengaktifkan Bayar Nanti otomatis muncul di sini.',
+                )
+              else
+                ...readyToExit.map((s) {
+                  final payLater = _isPayLater(s);
+                  final sid = s['id'] as String;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.background,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                s['plate'] as String,
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                              StatusPill(
+                                payLater ? 'Bayar Nanti' : 'Lunas',
+                                pending: false,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${s['vehicle_type'] == 'MOTOR' ? 'Motor' : 'Mobil'} · Masuk ${wib(s['entered_at'])}',
+                            style: const TextStyle(
+                              color: AppColors.muted,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          FilledButton.icon(
+                            key: Key('sim-exit-$sid'),
+                            onPressed: busy || !service.online
+                                ? null
+                                : () => _completeFreeFlowExit(s),
+                            icon: completingId == sid
+                                ? const ActionProgress()
+                                : const Icon(Icons.directions_car_rounded),
+                            label: const Text(
+                              'Simulasi Keluar (Tanpa Palang · Slot +1)',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+            ],
+          ),
+        ),
       ],
     );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SegmentedButton<_ExitTab>(
           segments: const [
             ButtonSegment(
-              value: _ExitTab.qr,
-              label: Text('QR keluar'),
-              icon: Icon(Icons.qr_code_scanner),
+              value: _ExitTab.plate,
+              label: Text('Tracking plat'),
+              icon: Icon(Icons.camera_alt_rounded),
             ),
             ButtonSegment(
               value: _ExitTab.cashier,
@@ -362,7 +520,7 @@ class _ExitPageState extends State<ExitPage>
           onSelectionChanged: (v) => setState(() => tab = v.first),
         ),
         const SizedBox(height: 24),
-        Offstage(offstage: tab != _ExitTab.qr, child: qrContent),
+        Offstage(offstage: tab != _ExitTab.plate, child: plateContent),
         Offstage(
           offstage: tab != _ExitTab.cashier,
           child: CashierCheckoutSection(args: widget.args),
@@ -370,9 +528,9 @@ class _ExitPageState extends State<ExitPage>
         Offstage(
           offstage: tab != _ExitTab.manual,
           child: ManualPaymentPage(
-            key: ValueKey('checkout-${widget.requestId}'),
+            key: ValueKey('checkout-${widget.requestId}-${manualSessionId ?? ''}'),
             args: widget.args,
-            initialSessionId: widget.sessionId,
+            initialSessionId: manualSessionId,
           ),
         ),
       ],

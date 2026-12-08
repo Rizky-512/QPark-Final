@@ -79,8 +79,8 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
             OutlinedButton.icon(
               onPressed: () => widget.args.navigate(2),
-              icon: const Icon(Icons.qr_code_scanner),
-              label: const Text('Pembayaran & keluar'),
+              icon: const Icon(Icons.directions_car_outlined),
+              label: const Text('Tracking keluar & kasir'),
             ),
           ],
         ),
@@ -170,31 +170,10 @@ class _DashboardPageState extends State<DashboardPage> {
                         Text(
                           'Sudah dibayar ${money((s['amount_paid'] as num? ?? 0).toInt())}',
                         ),
-                        FilledButton.tonalIcon(
-                          onPressed: !service.online
-                              ? null
-                              : () {
-                                  final open = widget.args.openCheckout;
-                                  if (open != null) {
-                                    open(s['id'] as String);
-                                  } else {
-                                    widget.args.navigate(2);
-                                  }
-                                },
-                          icon: const Icon(Icons.arrow_forward),
-                          label: Text(
-                            operationalStatus(s, service.serverNow) ==
-                                    OperationalStatus.authorized
-                                ? 'Konfirmasi kendaraan lewat'
-                                : operationalStatus(s, service.serverNow) ==
-                                      OperationalStatus.paid
-                                ? 'Verifikasi & izinkan keluar'
-                                : 'Buka tagihan kendaraan',
-                          ),
-                        ),
                         if (operationalStatus(s, service.serverNow) ==
-                            OperationalStatus.paid) ...[
-                          const SizedBox(height: 8),
+                                OperationalStatus.paid ||
+                            operationalStatus(s, service.serverNow) ==
+                                OperationalStatus.authorized)
                           FilledButton.icon(
                             key: Key('quick-exit-${s['id']}'),
                             onPressed:
@@ -204,9 +183,25 @@ class _DashboardPageState extends State<DashboardPage> {
                             icon: completingId == s['id']
                                 ? const ActionProgress()
                                 : const Icon(Icons.check_circle_outline),
-                            label: const Text('Konfirmasi Keluar & Lepas Slot'),
+                            label: const Text(
+                              'Deteksi Keluar & Lepas Slot (+1)',
+                            ),
+                          )
+                        else
+                          FilledButton.tonalIcon(
+                            onPressed: !service.online
+                                ? null
+                                : () {
+                                    final open = widget.args.openCheckout;
+                                    if (open != null) {
+                                      open(s['id'] as String);
+                                    } else {
+                                      widget.args.navigate(2);
+                                    }
+                                  },
+                            icon: const Icon(Icons.arrow_forward),
+                            label: const Text('Buka tagihan / kasir'),
                           ),
-                        ],
                         const SizedBox(height: 8),
                         if (s['authorization'] != null)
                           Text(

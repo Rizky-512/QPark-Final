@@ -123,7 +123,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('Confirmed payment animates separately from the exit QR', (
+  testWidgets('Confirmed payment animates separately from free-flow exit status', (
     tester,
   ) async {
     final scenario = Scenario();
@@ -133,7 +133,7 @@ void main() {
     await tap(tester, find.byKey(const Key('invoice-open')));
     await tap(tester, find.byKey(const Key('payment-success')));
     expect(find.byType(PaymentConfirmation), findsOneWidget);
-    expect(find.text('QR keluar'), findsOneWidget);
+    expect(find.text('Siap keluar · Tanpa QR'), findsOneWidget);
     expect(scenario.payments, 1);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());

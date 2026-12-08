@@ -240,14 +240,14 @@ class _ManualPaymentPageState extends State<ManualPaymentPage> {
                   )
                 else if (authorized) ...[
                   Text(
-                    'Gerbang simulasi terbuka. Izin sampai ${wib(s['authorization']['expires_at'])}.',
+                    'Pembayaran manual tercatat. Konfirmasi keluar berlaku sampai ${wib(s['authorization']['expires_at'])}.',
                   ),
                   const SizedBox(height: 12),
                   FilledButton(
                     onPressed: busy || !service.online
                         ? null
                         : () => finish(true),
-                    child: const Text('Kendaraan sudah keluar'),
+                    child: const Text('Simulasi kendaraan sudah keluar (+1 slot)'),
                   ),
                   TextButton(
                     onPressed: busy || !service.online
@@ -277,6 +277,7 @@ class _ManualPaymentPageState extends State<ManualPaymentPage> {
                     if (invoice?['id'] != null) ...[
                       const SizedBox(height: 12),
                       ExpansionTile(
+                        key: const PageStorageKey('manual-qr-tile'),
                         tilePadding: EdgeInsets.zero,
                         leading: const Icon(
                           Icons.qr_code_2_rounded,

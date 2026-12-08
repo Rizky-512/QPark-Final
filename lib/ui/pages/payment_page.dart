@@ -149,10 +149,18 @@ class _PaymentPageState extends State<PaymentPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (completed)
-          const SurfaceCard(
-            child: EmptyState(
-              title: 'Kendaraan sudah keluar',
-              description: 'Sesi selesai. QR sesi ini sudah dinonaktifkan.',
+          SurfaceCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const EmptyState(
+                  title: 'Kendaraan sudah keluar',
+                  description:
+                      'Sesi selesai dan kapasitas slot parkir sudah dilepas (+1). Bukti transaksi PDF tersedia di bawah.',
+                ),
+                const SizedBox(height: 8),
+                ReceiptButton(session: s),
+              ],
             ),
           )
         else if (valid && window != null)
@@ -203,63 +211,84 @@ class _PaymentPageState extends State<PaymentPage> {
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  'QR keluar',
+                  'Siap keluar · Tanpa QR',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  s['state'] == 'EXIT_AUTHORIZED'
-                      ? 'Petugas sudah mengizinkan keluar. Tunggu konfirmasi kendaraan lewat.'
-                      : 'Tunjukkan QR ini kepada petugas resmi ketika kendaraan berhenti di pintu keluar.',
+                  isPayLater
+                      ? 'Bayar Nanti aktif (lunasi dalam 1×24 jam di tab Dompet). Anda tidak perlu berhenti atau menunjukkan QR — plat nomor otomatis terdeteksi keluar.'
+                      : 'Pembayaran lunas. Anda tidak perlu berhenti atau menunjukkan QR — plat nomor otomatis terdeteksi keluar oleh sistem tracking plat.',
                 ),
-                const SizedBox(height: 16),
-                if (service.online && s['exit_qr'] != null)
-                  qr(s['exit_qr'] as String)
-                else
-                  const Text(
-                    'Offline · QR disembunyikan sampai status server diperbarui.',
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.successBackground,
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                const SizedBox(height: 16),
-                Center(
-                  child: Text(
-                    s['state'] == 'EXIT_AUTHORIZED'
-                        ? 'Persetujuan: ${remaining(s['authorization']['expires_at'], service.serverNow)}'
-                        : 'Sisa waktu: ${remaining(window['deadline'], service.serverNow)}',
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
-                      fontWeight: FontWeight.w800,
-                    ),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.directions_car_filled_rounded,
+                        size: 40,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        service.online
+                            ? (s['state'] == 'EXIT_AUTHORIZED'
+                                  ? 'Status: ${remaining(s['authorization']['expires_at'], service.serverNow)}'
+                                  : 'Jendela keluar: ${remaining(window['deadline'], service.serverNow)}')
+                            : 'Offline · Status keluar akan disinkronkan saat koneksi kembali.',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.primary,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Batas keluar: ${wib(window['deadline'])}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  'Batas keluar: ${wib(window['deadline'])}',
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Keputusan akhir diperiksa oleh server saat petugas mengizinkan keluar.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: AppColors.muted),
-                ),
-                if (s['exit_qr'] != null)
-                  TextButton.icon(
-                    onPressed: service.online
-                        ? () async {
-                            await Clipboard.setData(
-                              ClipboardData(text: s['exit_qr'] as String),
+                const SizedBox(height: 14),
+                FilledButton.icon(
+                  key: const Key('customer-simulate-exit'),
+                  onPressed: busy || !service.online
+                      ? null
+                      : () async {
+                          setState(() => busy = true);
+                          try {
+                            await service.simulateCustomerExit(
+                              s['id'] as String,
                             );
                             if (context.mounted) {
                               showMessage(
                                 context,
-                                'Token disalin untuk bantuan demonstrasi.',
+                                'Simulasi keluar berhasil! Slot parkir otomatis +1 dan struk PDF siap diunduh.',
                               );
                             }
+                          } catch (e) {
+                            if (context.mounted) remoteError(context, e);
+                          } finally {
+                            if (mounted) setState(() => busy = false);
                           }
-                        : null,
-                    icon: const Icon(Icons.copy),
-                    label: const Text('Salin token · bantuan demo'),
-                  ),
+                        },
+                  icon: busy
+                      ? const ActionProgress()
+                      : const Icon(Icons.exit_to_app_rounded),
+                  label: const Text('Simulasi Sudah Keluar (Slot +1)'),
+                ),
+                const SizedBox(height: 8),
+                ReceiptButton(session: s),
               ],
             ),
           )

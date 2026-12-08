@@ -75,6 +75,10 @@ class Scenario {
           'exit_qr': 'test-exit-qr',
         });
         data.addAll({'outcome': 'SUCCESS', 'session': session});
+      case '/api/officer/quick-complete':
+      case '/api/customer/simulate-exit':
+        session['state'] = 'COMPLETED';
+        data.addAll({'session_id': session['id'], 'completed': true, 'session': session});
       case '/api/admin/settings':
         data['settings'] = {
           'capacity': 20,
@@ -157,46 +161,30 @@ void main() {
       ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
     await icons.load();
   });
-  testWidgets('QR exit retains physical verification and final confirmation', (
+  testWidgets('Free-flow plate exit tracking completes paid vehicle and frees slot', (
     tester,
   ) async {
     final scenario = Scenario();
+    scenario.session.addAll({
+      'payment_status': 'Lunas',
+      'amount_paid': 7000,
+      'window_status': 'VALID',
+      'window': {'deadline': 1800001000},
+    });
     await mount(tester, scenario, role: 'PETUGAS');
     await tap(tester, find.byKey(const Key('nav-2')));
-    expect(find.byKey(const Key('exit-token')), findsNothing);
-    await tap(tester, find.text('Kamera tidak tersedia?'));
-    await tester.enterText(find.byKey(const Key('exit-token')), 'test-token');
-    await tap(tester, find.byKey(const Key('exit-scan')));
-    expect(
-      tester
-          .widget<TextField>(find.byKey(const Key('exit-plate')))
-          .controller!
-          .text,
-      isEmpty,
-    );
-    expect(
-      tester
-          .widget<FilledButton>(find.byKey(const Key('exit-authorize')))
-          .onPressed,
-      isNull,
-    );
-    await tester.enterText(find.byKey(const Key('exit-plate')), 'B123AB');
-    await tap(tester, find.byKey(const Key('exit-match')));
-    await tap(tester, find.byKey(const Key('exit-authorize')));
-    expect(find.text('Gerbang simulasi: TERBUKA'), findsOneWidget);
-    await tap(tester, find.byKey(const Key('exit-complete')));
-    expect(scenario.calls, isNot(contains('/api/officer/complete')));
-    await tap(tester, find.text('Ya, sudah keluar'));
-    expect(scenario.calls, contains('/api/officer/complete'));
-    expect(
-      find.text('Sesi selesai. Pindai QR kendaraan berikutnya.'),
-      findsOneWidget,
-    );
+    await tester.enterText(find.byKey(const Key('exit-plate-input')), 'B123AB');
+    await settle(tester);
+    await tap(tester, find.byKey(const Key('exit-plate-check')));
+    expect(find.textContaining('SIAP KELUAR'), findsOneWidget);
+    await tap(tester, find.byKey(const Key('exit-plate-complete')));
+    expect(scenario.calls, contains('/api/officer/quick-complete'));
+    expect(find.textContaining('terdeteksi keluar'), findsAtLeastNWidgets(1));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
   testWidgets(
-    'Customer readiness, simulated payment, exit QR and offline recovery',
+    'Customer readiness, simulated payment, free-flow exit and offline recovery',
     (tester) async {
       final scenario = Scenario();
       final service = await mount(tester, scenario);
@@ -213,19 +201,24 @@ void main() {
       expect(scenario.quotes, 1);
       await tap(tester, find.byKey(const Key('payment-success')));
       expect(scenario.payments, 1);
-      expect(find.text('QR keluar'), findsOneWidget);
+      expect(find.text('Siap keluar · Tanpa QR'), findsOneWidget);
       expect(find.byKey(const Key('invoice-open')), findsNothing);
       await tap(tester, find.byKey(const Key('nav-0')));
       await tap(tester, find.byKey(const Key('nav-1')));
-      await capture(tester, 'customer-exit-qr');
+      await capture(tester, 'customer-freeflow-exit');
       scenario.offline = true;
       await service.sync();
       await settle(tester);
-      expect(find.textContaining('QR disembunyikan'), findsOneWidget);
+      expect(find.textContaining('Offline · Status keluar'), findsOneWidget);
       scenario.offline = false;
       await service.sync();
       await settle(tester);
-      expect(find.textContaining('QR disembunyikan'), findsNothing);
+      expect(find.textContaining('Offline · Status keluar'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+      await settle(tester);
+      await tap(tester, find.byKey(const Key('customer-simulate-exit')));
+      expect(scenario.calls, contains('/api/customer/simulate-exit'));
+      expect(find.text('Kendaraan sudah keluar'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
@@ -244,7 +237,7 @@ void main() {
       await tester.enterText(cash, '10000');
       await settle(tester);
       expect(find.text('Kembalian: Rp3.000'), findsOneWidget);
-      await tap(tester, find.text('QR keluar'));
+      await tap(tester, find.text('Tracking plat'));
       await tap(tester, find.text('Bayar manual'));
       expect(tester.widget<TextField>(cash).controller!.text, '10000');
       expect(scenario.quotes, 1);

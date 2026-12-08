@@ -70,10 +70,10 @@ class CustomerStatus {
         authorization?['expires_at'] is num &&
         (authorization!['expires_at'] as num) > now) {
       return const CustomerStatus(
-        'Menunggu kendaraan keluar',
-        'Izin sudah diberikan. Ikuti arahan petugas; kapasitas dilepas setelah kendaraan lewat.',
+        'Siap keluar · Tanpa QR',
+        'Izin keluar aktif. Plat nomor Anda otomatis terdeteksi keluar tanpa perlu antre QR.',
         CustomerAction.exitQr,
-        'Lihat status keluar',
+        'Status siap keluar',
       );
     }
     final deadline = (ticket['window'] as Map?)?['deadline'];
@@ -81,10 +81,10 @@ class CustomerStatus {
         deadline is num &&
         deadline >= now) {
       return const CustomerStatus(
-        'Pembayaran lunas',
-        'Tunjukkan QR keluar kepada petugas sebelum batas waktu.',
+        'Siap keluar · Tanpa QR',
+        'Lunas atau Bayar Nanti aktif. Tidak perlu tunjukkan QR; plat otomatis terdeteksi saat keluar.',
         CustomerAction.exitQr,
-        'Tampilkan QR keluar',
+        'Status siap keluar',
       );
     }
     return CustomerStatus(

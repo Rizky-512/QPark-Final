@@ -26,9 +26,9 @@ void main() {
     await mount(tester, scenario, role: 'PETUGAS');
     await tap(tester, find.text('Sudah bayar (0)'));
     expect(find.text('0 kendaraan ditampilkan'), findsOneWidget);
-    expect(find.text('Buka tagihan kendaraan'), findsNothing);
+    expect(find.text('Buka tagihan / kasir'), findsNothing);
     await tap(tester, find.text('Belum bayar (1)'));
-    await tap(tester, find.text('Buka tagihan kendaraan'));
+    await tap(tester, find.text('Buka tagihan / kasir'));
     expect(scenario.quotedId, 'QP-test-session');
     expect(scenario.quotes, 1);
     expect(find.text('Uang diterima (Rp)'), findsOneWidget);
