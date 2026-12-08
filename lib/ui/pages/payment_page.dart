@@ -304,14 +304,92 @@ class _PaymentPageState extends State<PaymentPage> {
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
                   key: const Key('payment-pay-later'),
-                  onPressed: busy || !service.online
+                  onPressed:
+                      busy ||
+                          !service.online ||
+                          service.postpaidUnpaidCount >= 1
                       ? null
                       : () async {
+                          // Require active phone number before activating Bayar Nanti
+                          if (service.customerIdentity != null &&
+                              (service.customerPhone == null ||
+                                  service.customerPhone!.isEmpty)) {
+                            final phoneCtrl = TextEditingController();
+                            String? phoneErr;
+                            var savingPhone = false;
+                            final saved = await showDialog<bool>(
+                              context: context,
+                              builder: (dCtx) => StatefulBuilder(
+                                builder: (ctx, setD) => AlertDialog(
+                                  title: const Text(
+                                    'Verifikasi Nomor HP Aktif',
+                                  ),
+                                  content: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Text(
+                                        'Untuk keamanan Bayar Nanti (maks. 1 tagihan, batas 1×24 jam), simpan nomor HP aktif Anda 1× terlebih dahulu.',
+                                      ),
+                                      const SizedBox(height: 12),
+                                      TextField(
+                                        key: const Key('paylater-phone-input'),
+                                        controller: phoneCtrl,
+                                        keyboardType: TextInputType.phone,
+                                        decoration: InputDecoration(
+                                          labelText: 'Nomor HP aktif',
+                                          hintText: '081234567890',
+                                          errorText: phoneErr,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: savingPhone
+                                          ? null
+                                          : () => Navigator.pop(dCtx, false),
+                                      child: const Text('Batal'),
+                                    ),
+                                    FilledButton(
+                                      onPressed: savingPhone
+                                          ? null
+                                          : () async {
+                                              setD(() {
+                                                savingPhone = true;
+                                                phoneErr = null;
+                                              });
+                                              try {
+                                                await service.saveCustomerPhone(
+                                                  phoneCtrl.text,
+                                                );
+                                                if (dCtx.mounted) {
+                                                  Navigator.pop(dCtx, true);
+                                                }
+                                              } catch (e) {
+                                                if (dCtx.mounted) {
+                                                  setD(() {
+                                                    phoneErr = e.toString();
+                                                    savingPhone = false;
+                                                  });
+                                                }
+                                              }
+                                            },
+                                      child: Text(
+                                        savingPhone ? 'Menyimpan…' : 'Simpan',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                            phoneCtrl.dispose();
+                            if (saved != true || !context.mounted) return;
+                          }
                           if (!await confirm(
                             context,
                             title: 'Keluar dulu, bayar nanti di aplikasi?',
                             body:
-                                'Anda langsung mendapat izin keluar agar tidak menghambat antrean gerbang. Tagihan masuk ke menu Dompet → Tagihan Tertunda (limit ${money(service.postpaidLimit)}).',
+                                'Anda langsung mendapat izin keluar agar tidak menghambat antrean gerbang. Maks. 1 tagihan berjalan (limit ${money(service.postpaidLimit)}), wajib lunas dalam 1×24 jam (auto-debit saat Top Up, auto-block jika terlambat).',
                             action: 'Aktifkan Bayar Nanti',
                           )) {
                             return;
@@ -326,7 +404,7 @@ class _PaymentPageState extends State<PaymentPage> {
                               );
                               showMessage(
                                 context,
-                                'Bayar Nanti aktif! Anda bisa langsung keluar, lunasi tagihan kapan saja di tab Dompet.',
+                                'Bayar Nanti aktif! Lunasi dalam 1×24 jam di tab Dompet (atau otomatis terpotong saat Top Up).',
                               );
                             }
                           } catch (e) {
@@ -337,7 +415,9 @@ class _PaymentPageState extends State<PaymentPage> {
                         },
                   icon: const Icon(Icons.schedule_send_rounded),
                   label: Text(
-                    'Keluar Dulu · Bayar Nanti (Limit ${money(service.postpaidLimit)})',
+                    service.postpaidUnpaidCount >= 1
+                        ? 'Bayar Nanti terkunci (lunasi 1 tagihan aktif dulu)'
+                        : 'Keluar Dulu · Bayar Nanti (Maks. 1 tagihan · 24 jam)',
                   ),
                 ),
                 if (current != null && ready) ...[
@@ -484,14 +564,14 @@ class _PaymentPageState extends State<PaymentPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Atau bayar sekalian di kasir toko',
+                  'Atau validasi di kasir tenant (Mall & Restoran)',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'Tunjukkan QR tiket ini ke kasir minimarket/toko saat membayar belanjaan untuk bayar parkir sekaligus atau klaim gratis parkir.',
+                  'Tunjukkan QR tiket ini ke kasir restoran/tenant mall saat membayar transaksi untuk bayar parkir sekaligus atau klaim promo Gratis Parkir.',
                   style: TextStyle(color: AppColors.muted, fontSize: 13),
                 ),
                 const SizedBox(height: 14),

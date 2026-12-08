@@ -130,8 +130,8 @@ class _CashierCheckoutSectionState extends State<CashierCheckoutSection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const PageHeading(
-          'Kasir Toko · Bayar Parkir Belanja',
-          'Scan QR tiket pelanggan saat bayar belanjaan untuk melunasi parkir atau validasi gratis parkir.',
+          'Kasir Tenant · Validasi Mall & Restoran',
+          'Scan QR tiket pelanggan saat transaksi di tenant/restoran untuk melunasi parkir atau validasi Gratis Parkir.',
         ),
         SurfaceCard(
           child: Column(
@@ -165,7 +165,7 @@ class _CashierCheckoutSectionState extends State<CashierCheckoutSection> {
               if (activeSessions.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 const Text(
-                  'Kendaraan parkir aktif di toko ini:',
+                  'Kendaraan parkir aktif di lokasi ini:',
                   style: TextStyle(color: AppColors.muted, fontSize: 12),
                 ),
                 const SizedBox(height: 8),

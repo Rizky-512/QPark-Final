@@ -250,6 +250,82 @@ class _AccountPageState extends State<AccountPage> {
                       ),
                   ],
                 ),
+                const Divider(height: 24),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.phone_android_rounded, color: primary),
+                  title: const Text(
+                    'Nomor HP Aktif (Keamanan Bayar Nanti)',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  ),
+                  subtitle: Text(
+                    service.customerPhone ??
+                        'Belum diisi · diperlukan untuk mengaktifkan Bayar Nanti',
+                  ),
+                  trailing: OutlinedButton(
+                    key: const Key('account-edit-phone'),
+                    onPressed: () async {
+                      final ctrl = TextEditingController(
+                        text: service.customerPhone ?? '',
+                      );
+                      String? err;
+                      var saving = false;
+                      await showDialog<void>(
+                        context: context,
+                        builder: (dCtx) => StatefulBuilder(
+                          builder: (ctx, setD) => AlertDialog(
+                            title: const Text('Simpan Nomor HP Aktif'),
+                            content: TextField(
+                              controller: ctrl,
+                              keyboardType: TextInputType.phone,
+                              decoration: InputDecoration(
+                                labelText: 'Nomor HP',
+                                hintText: '081234567890',
+                                errorText: err,
+                              ),
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: saving
+                                    ? null
+                                    : () => Navigator.pop(dCtx),
+                                child: const Text('Batal'),
+                              ),
+                              FilledButton(
+                                onPressed: saving
+                                    ? null
+                                    : () async {
+                                        setD(() {
+                                          saving = true;
+                                          err = null;
+                                        });
+                                        try {
+                                          await service.saveCustomerPhone(
+                                            ctrl.text,
+                                          );
+                                          if (dCtx.mounted) {
+                                            Navigator.pop(dCtx);
+                                          }
+                                        } catch (e) {
+                                          if (dCtx.mounted) {
+                                            setD(() {
+                                              err = e.toString();
+                                              saving = false;
+                                            });
+                                          }
+                                        }
+                                      },
+                                child: Text(saving ? 'Menyimpan…' : 'Simpan'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                      ctrl.dispose();
+                    },
+                    child: Text(service.customerPhone == null ? 'Isi' : 'Ubah'),
+                  ),
+                ),
               ],
             ],
           ),

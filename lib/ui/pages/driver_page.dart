@@ -540,11 +540,24 @@ class _DriverPageState extends State<DriverPage> {
         Row(
           children: [
             Expanded(
-              child: Text(
-                'Ketersediaan Parkir & EV',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Ketersediaan Parkir & EV',
+                    style: Theme.of(
+                      context,
+                    ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  if (service.serverNow > 0)
+                    Text(
+                      'Live · diperbarui ${wib(service.serverNow)}',
+                      style: const TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 11,
+                      ),
+                    ),
+                ],
               ),
             ),
             Row(
@@ -1293,11 +1306,24 @@ class _DriverPageState extends State<DriverPage> {
         Row(
           children: [
             Expanded(
-              child: Text(
-                'Ketersediaan Parkir & EV',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Ketersediaan Parkir & EV',
+                    style: Theme.of(
+                      context,
+                    ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  if (service.serverNow > 0)
+                    Text(
+                      'Live · diperbarui ${wib(service.serverNow)}',
+                      style: const TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 11,
+                      ),
+                    ),
+                ],
               ),
             ),
             Text(

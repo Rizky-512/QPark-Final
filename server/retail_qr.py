@@ -1,9 +1,95 @@
-"""Retail / Minimarket self check-in via Location QR, Cashier checkout settlement, and Bayar Nanti (Postpaid)."""
+"""Retail/Tenant QR, Cashier validation, and Bayar Nanti (Postpaid) safeguards."""
+import re
 from .rules import RuleError, plate, charge, QUOTE_SECONDS, WINDOW_SECONDS
 from .locations_wallet import get_location, parse_payment_qr, wallet_view
 from .ev_promos import compute_promo_discount
 
 POSTPAID_LIMIT = 25000
+POSTPAID_DUE_SECONDS = 86400  # 1x24 jam
+
+
+def normalize_phone(raw):
+    if not isinstance(raw, str):
+        raise RuleError('Masukkan nomor HP aktif yang valid (contoh: 08123456789).', 'phone', 400)
+    digits = re.sub(r'[^0-9+]', '', raw.strip())
+    if digits.startswith('+62'):
+        digits = '0' + digits[3:]
+    elif digits.startswith('62') and len(digits) >= 11:
+        digits = '0' + digits[2:]
+    if not re.fullmatch(r'08\d{7,12}', digits):
+        raise RuleError('Format nomor HP tidak valid. Gunakan nomor Indonesia aktif (08xxxxxxxxxx).', 'phone', 400)
+    return digits
+
+
+def overdue_postpaid_for_plate(db, norm_plate, now):
+    """Returns overdue (>24h unpaid) Bayar Nanti summary for a registered plate's owner."""
+    reg = db.execute('SELECT owner FROM vehicle_categories WHERE plate=? LIMIT 1', (norm_plate,)).fetchone()
+    if not reg:
+        return {'blocked': False, 'overdue_postpaid_count': 0, 'overdue_postpaid_amount': 0, 'overdue_due_at': None}
+    try:
+        rows = db.execute(
+            '''SELECT amount, coalesce(due_at, created_at + ?) AS due_at
+               FROM postpaid_bills
+               WHERE owner=? AND status='UNPAID' AND coalesce(due_at, created_at + ?) <= ?''',
+            (POSTPAID_DUE_SECONDS, reg['owner'], POSTPAID_DUE_SECONDS, now),
+        ).fetchall()
+    except Exception:
+        return {'blocked': False, 'overdue_postpaid_count': 0, 'overdue_postpaid_amount': 0, 'overdue_due_at': None}
+    if not rows:
+        return {'blocked': False, 'overdue_postpaid_count': 0, 'overdue_postpaid_amount': 0, 'overdue_due_at': None}
+    total = sum(int(r['amount']) for r in rows)
+    earliest = min(float(r['due_at']) for r in rows)
+    return {
+        'blocked': True,
+        'overdue_postpaid_count': len(rows),
+        'overdue_postpaid_amount': total,
+        'overdue_due_at': earliest,
+    }
+
+
+def auto_debit_postpaid_on_topup(store, db, owner, now):
+    """Automatically settles unpaid Bayar Nanti bills using newly topped-up wallet balance."""
+    from .store import uid
+    try:
+        unpaid = db.execute(
+            "SELECT * FROM postpaid_bills WHERE owner=? AND status='UNPAID' ORDER BY created_at ASC",
+            (owner,),
+        ).fetchall()
+    except Exception:
+        return {'auto_debited_amount': 0, 'auto_debited_count': 0}
+    if not unpaid:
+        return {'auto_debited_amount': 0, 'auto_debited_count': 0}
+    wrow = db.execute('SELECT balance FROM wallets WHERE owner=?', (owner,)).fetchone()
+    bal = int(wrow['balance']) if wrow else 0
+    debited_total = 0
+    debited_count = 0
+    for bill in unpaid:
+        amt = int(bill['amount'])
+        if bal < amt:
+            break
+        bal -= amt
+        debited_total += amt
+        debited_count += 1
+        db.execute('UPDATE wallets SET balance=?, updated_at=? WHERE owner=?', (bal, now, owner))
+        db.execute(
+            "UPDATE postpaid_bills SET status='PAID', paid_at=?, paid_method='AUTO_DEBIT_TOPUP' WHERE id=?",
+            (now, bill['id']),
+        )
+        db.execute(
+            'INSERT INTO wallet_transactions VALUES(?,?,?,?,?,?,?,?)',
+            (
+                uid('WLT'),
+                owner,
+                'PAYMENT',
+                amt,
+                bal,
+                f"Auto-debit pelunasan Bayar Nanti · {bill['plate']} ({bill['location_name']})",
+                bill['id'],
+                now,
+            ),
+        )
+        store.audit(db, 'POSTPAID_AUTO_DEBIT', bill['id'], owner, now, str(amt), location_id=bill['location_id'])
+    return {'auto_debited_amount': debited_total, 'auto_debited_count': debited_count}
 
 
 def migrate_v7(store, db):
@@ -25,7 +111,16 @@ def migrate_v7(store, db):
         paid_method TEXT
       );
       CREATE INDEX IF NOT EXISTS postpaid_owner_status ON postpaid_bills(owner, status, created_at DESC);
+      CREATE TABLE IF NOT EXISTS customer_phones (
+        owner TEXT PRIMARY KEY,
+        phone TEXT NOT NULL,
+        updated_at REAL NOT NULL
+      );
     ''')
+    pb_cols = {x['name'] for x in db.execute('PRAGMA table_info(postpaid_bills)')}
+    if 'due_at' not in pb_cols:
+        db.execute('ALTER TABLE postpaid_bills ADD COLUMN due_at REAL')
+        db.execute('UPDATE postpaid_bills SET due_at = created_at + ? WHERE due_at IS NULL', (POSTPAID_DUE_SECONDS,))
     promo_cols = {x['name'] for x in db.execute('PRAGMA table_info(promos)')}
     if 'target' not in promo_cols:
         db.execute("ALTER TABLE promos ADD COLUMN target TEXT NOT NULL DEFAULT 'PARKING'")
@@ -70,20 +165,56 @@ def migrate_v7(store, db):
     db.commit()
 
 
-def postpaid_view(db, owner):
+def postpaid_view(db, owner, now=None):
+    import time as _time
+    current = _time.time() if now is None else now
+    phone_val = None
+    try:
+        prow = db.execute('SELECT phone FROM customer_phones WHERE owner=?', (owner,)).fetchone()
+        if prow:
+            phone_val = prow['phone']
+    except Exception:
+        pass
     try:
         rows = db.execute(
-            '''SELECT id, session_id, invoice_id, location_id, location_name, plate, amount, status, created_at, paid_at, paid_method
+            '''SELECT id, session_id, invoice_id, location_id, location_name, plate, amount, status, created_at,
+                      coalesce(due_at, created_at + ?) AS due_at, paid_at, paid_method
                FROM postpaid_bills WHERE owner=? ORDER BY (status='UNPAID') DESC, created_at DESC LIMIT 30''',
-            (owner,),
+            (POSTPAID_DUE_SECONDS, owner),
         ).fetchall()
     except Exception:
-        return {'postpaid_limit': POSTPAID_LIMIT, 'postpaid_total': 0, 'postpaid_bills': []}
-    bills = [dict(r) for r in rows]
-    unpaid_total = sum(b['amount'] for b in bills if b['status'] == 'UNPAID')
+        return {
+            'phone': phone_val,
+            'postpaid_limit': POSTPAID_LIMIT,
+            'postpaid_total': 0,
+            'postpaid_unpaid_count': 0,
+            'postpaid_overdue_count': 0,
+            'postpaid_overdue_amount': 0,
+            'postpaid_bills': [],
+        }
+    bills = []
+    unpaid_total = 0
+    unpaid_count = 0
+    overdue_count = 0
+    overdue_amount = 0
+    for r in rows:
+        item = dict(r)
+        is_overdue = item['status'] == 'UNPAID' and float(item['due_at']) <= current
+        item['overdue'] = is_overdue
+        bills.append(item)
+        if item['status'] == 'UNPAID':
+            unpaid_total += int(item['amount'])
+            unpaid_count += 1
+            if is_overdue:
+                overdue_count += 1
+                overdue_amount += int(item['amount'])
     return {
+        'phone': phone_val,
         'postpaid_limit': POSTPAID_LIMIT,
         'postpaid_total': unpaid_total,
+        'postpaid_unpaid_count': unpaid_count,
+        'postpaid_overdue_count': overdue_count,
+        'postpaid_overdue_amount': overdue_amount,
         'postpaid_bills': bills,
     }
 
@@ -350,10 +481,17 @@ def retail_qr_dispatch(store, db, method, path, query, data, token, now, owner):
             hours, computed_amount = charge(duration, s['hourly_rate'])
             amount = int(pending['amount']) if pending else computed_amount
 
-            unpaid_now = db.execute(
-                "SELECT coalesce(sum(amount), 0) FROM postpaid_bills WHERE owner=? AND status='UNPAID'",
+            unpaid_rows = db.execute(
+                "SELECT amount FROM postpaid_bills WHERE owner=? AND status='UNPAID'",
                 (owner,),
-            ).fetchone()[0]
+            ).fetchall()
+            if len(unpaid_rows) >= 1:
+                raise RuleError(
+                    'Masih ada 1 tagihan Bayar Nanti berjalan yang belum lunas. Lunasi terlebih dahulu di tab Dompet (atau Top Up untuk auto-debit).',
+                    'postpaid_active_limit',
+                    409,
+                )
+            unpaid_now = sum(int(r['amount']) for r in unpaid_rows)
             if unpaid_now + amount > POSTPAID_LIMIT:
                 raise RuleError(
                     f'Batas Bayar Nanti Rp{POSTPAID_LIMIT:,} terlampaui (tagihan saat ini Rp{unpaid_now:,}). Lunasi dulu di tab Dompet.'.replace(',', '.'),
@@ -386,17 +524,18 @@ def retail_qr_dispatch(store, db, method, path, query, data, token, now, owner):
             loc = db.execute('SELECT name FROM locations WHERE id=?', (loc_id,)).fetchone()
             loc_name = loc['name'] if loc else 'QPark'
             bill_id = uid('PBL')
+            due_at = now + POSTPAID_DUE_SECONDS
             db.execute(
                 '''INSERT INTO postpaid_bills
-                   (id, owner, session_id, invoice_id, location_id, location_name, plate, amount, status, created_at, paid_at, paid_method)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,NULL,NULL)''',
-                (bill_id, owner, sid, inv_id, loc_id, loc_name, s['plate'], amount, 'UNPAID', now),
+                   (id, owner, session_id, invoice_id, location_id, location_name, plate, amount, status, created_at, due_at, paid_at, paid_method)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)''',
+                (bill_id, owner, sid, inv_id, loc_id, loc_name, s['plate'], amount, 'UNPAID', now, due_at),
             )
             store.audit(db, 'PAY_LATER', bill_id, owner, now, str(amount), location_id=loc_id)
-            return {'session_id': sid, 'invoice_id': inv_id, 'bill_id': bill_id, 'deferred': True, 'amount': amount}
+            return {'session_id': sid, 'invoice_id': inv_id, 'bill_id': bill_id, 'deferred': True, 'amount': amount, 'due_at': due_at}
 
         res = store._operation(db, 'pay_later', data, owner, now, do_pay_later)
-        return {**res, **wallet_view(db, owner)}
+        return {**res, **wallet_view(db, owner, now)}
 
     if path == '/api/customer/postpaid/settle' and method == 'POST':
         if owner is None:
@@ -446,6 +585,37 @@ def retail_qr_dispatch(store, db, method, path, query, data, token, now, owner):
             return {'settled_count': len(rows), 'settled_amount': total, 'method': method_used}
 
         res = store._operation(db, 'postpaid_settle', data, owner, now, do_settle_postpaid)
-        return {**res, **wallet_view(db, owner)}
+        return {**res, **wallet_view(db, owner, now)}
+
+    if path == '/api/customer/phone' and method == 'POST':
+        if owner is None:
+            raise RuleError('Identitas pelanggan diperlukan.', 'customer_identity', 401)
+        phone_norm = normalize_phone(data.get('phone', ''))
+        db.execute(
+            'INSERT INTO customer_phones(owner, phone, updated_at) VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET phone=excluded.phone, updated_at=excluded.updated_at',
+            (owner, phone_norm, now),
+        )
+        store.audit(db, 'PHONE_UPDATED', owner, owner, now, phone_norm[-4:])
+        return {'phone': phone_norm, **wallet_view(db, owner, now)}
+
+    if path == '/api/officer/quick-complete' and method == 'POST':
+        officer = store._officer_row(db, token, now)
+        actor = officer['id']
+
+        def do_quick_complete():
+            sid = data.get('session_id')
+            s = store._session(db, sid)
+            store._check_session_location(officer, s)
+            if s['state'] == 'COMPLETED':
+                return {'session_id': sid, 'completed': True}
+            view = store._view(db, sid, now, include_qr=False)
+            if view['window_status'] != 'VALID':
+                raise RuleError('Tiket belum lunas atau batas waktu keluar sudah habis.', 'not_paid', 409)
+            db.execute("UPDATE authorizations SET state='COMPLETED' WHERE session_id=? AND state='ACTIVE'", (sid,))
+            db.execute("UPDATE sessions SET state='COMPLETED', exited_at=?, exited_by=? WHERE id=?", (now, actor, sid))
+            store.audit(db, 'EXIT', sid, actor, now, 'QUICK_COMPLETE', location_id=s.get('location_id'))
+            return {'session_id': sid, 'completed': True}
+
+        return store._operation(db, 'quick_complete', data, actor, now, do_quick_complete)
 
     return None

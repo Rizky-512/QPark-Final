@@ -20,10 +20,12 @@ def capacity_view(db, settings, location_id='LOC-DEFAULT'):
 
 def category_request(store, db, method, path, query, data, token, now, owner):
     if path == '/api/officer/vehicle-type' and method == 'GET':
+        from .retail_qr import overdue_postpaid_for_plate
         store._officer(db, token, now)
         p = plate(query.get('plate', [''])[0])
         row = db.execute('SELECT vehicle_type FROM vehicle_categories WHERE plate=? LIMIT 1', (p,)).fetchone()
-        return {'vehicle_type': row['vehicle_type'] if row else None}
+        overdue = overdue_postpaid_for_plate(db, p, now)
+        return {'vehicle_type': row['vehicle_type'] if row else None, **overdue}
     if path not in ('/api/customer/vehicle-types', '/api/customer/vehicle-type'):
         return None
     if owner is None:

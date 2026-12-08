@@ -13,6 +13,36 @@ class DashboardPage extends StatefulWidget {
 class _DashboardPageState extends State<DashboardPage> {
   String query = '';
   OperationalStatus? statusFilter;
+  String? completingId;
+
+  Future<void> quickExit(Map<String, dynamic> s) async {
+    final sid = s['id'] as String;
+    if (completingId != null) return;
+    if (!await confirm(
+      context,
+      title: 'Konfirmasi kendaraan ${s['plate']} sudah keluar?',
+      body:
+          'Tiket sudah lunas. Slot parkir akan segera dilepas (+1) untuk menjaga keakuratan kapasitas real-time.',
+      action: 'Ya, sudah keluar',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => completingId = sid);
+    try {
+      await widget.args.service.quickCompleteSession(sid);
+      if (mounted) {
+        showMessage(
+          context,
+          'Kendaraan ${s['plate']} keluar. Kapasitas slot (+1) sudah diperbarui.',
+        );
+      }
+    } catch (e) {
+      if (mounted) remoteError(context, e);
+    } finally {
+      if (mounted) setState(() => completingId = null);
+    }
+  }
   @override
   Widget build(BuildContext context) {
     final service = widget.args.service;
@@ -44,8 +74,8 @@ class _DashboardPageState extends State<DashboardPage> {
           children: [
             FilledButton.icon(
               onPressed: () => widget.args.navigate(1),
-              icon: const Icon(Icons.add_circle_outline),
-              label: const Text('Catat kendaraan masuk'),
+              icon: const Icon(Icons.camera_alt_rounded),
+              label: const Text('Foto Plat Masuk (OCR)'),
             ),
             OutlinedButton.icon(
               onPressed: () => widget.args.navigate(2),
@@ -162,6 +192,21 @@ class _DashboardPageState extends State<DashboardPage> {
                                 : 'Buka tagihan kendaraan',
                           ),
                         ),
+                        if (operationalStatus(s, service.serverNow) ==
+                            OperationalStatus.paid) ...[
+                          const SizedBox(height: 8),
+                          FilledButton.icon(
+                            key: Key('quick-exit-${s['id']}'),
+                            onPressed:
+                                !service.online || completingId == s['id']
+                                ? null
+                                : () => quickExit(s),
+                            icon: completingId == s['id']
+                                ? const ActionProgress()
+                                : const Icon(Icons.check_circle_outline),
+                            label: const Text('Konfirmasi Keluar & Lepas Slot'),
+                          ),
+                        ],
                         const SizedBox(height: 8),
                         if (s['authorization'] != null)
                           Text(

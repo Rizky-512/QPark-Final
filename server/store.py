@@ -352,6 +352,15 @@ class Store(ManagementMixin, CustomerAccessMixin):
                         raise RuleError('Kendaraan wajib diverifikasi. Jika menggunakan gambar, pastikan gambar terbaca.','verification',400)
                     if db.execute("SELECT 1 FROM sessions WHERE plate=? AND state!='COMPLETED'",(p,)).fetchone():
                         raise RuleError('Nopol masih memiliki sesi aktif.','duplicate_plate')
+                    from .retail_qr import overdue_postpaid_for_plate
+                    overdue = overdue_postpaid_for_plate(db, p, now)
+                    if overdue['blocked']:
+                        amt_str = f"Rp{overdue['overdue_postpaid_amount']:,}".replace(',', '.')
+                        raise RuleError(
+                            f'Akses masuk diblokir: pemilik nopol memiliki tunggakan Bayar Nanti melewati batas 1×24 jam ({amt_str}). Lunasi di aplikasi QPark (otomatis terpotong saat Top Up).',
+                            'postpaid_overdue',
+                            409,
+                        )
                     registered=db.execute('SELECT owner, vehicle_type FROM vehicle_categories WHERE plate=? LIMIT 1',(p,)).fetchone()
                     kind=registered['vehicle_type'] if registered else data.get('vehicle_type','MOBIL')
                     if kind not in ('MOBIL','MOTOR'):raise RuleError('Pilih Mobil atau Motor.','vehicle',400)

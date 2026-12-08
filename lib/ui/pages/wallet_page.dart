@@ -43,12 +43,15 @@ class _WalletPageState extends State<WalletPage> {
     }
     setState(() => busy = true);
     try {
-      await widget.args.service.topUpWallet(amount);
+      final r = await widget.args.service.topUpWallet(amount);
       if (!mounted) return;
       customAmount.clear();
+      final debited = (r['auto_debited_amount'] as num?)?.toInt() ?? 0;
       showMessage(
         context,
-        'Top up ${money(amount)} berhasil masuk ke Dompet QPark.',
+        debited > 0
+            ? 'Top up ${money(amount)} berhasil! ${money(debited)} otomatis memotong & melunasi tagihan Bayar Nanti.'
+            : 'Top up ${money(amount)} berhasil masuk ke Dompet QPark.',
       );
     } catch (e) {
       if (mounted) remoteError(context, e);
@@ -214,39 +217,68 @@ class _WalletPageState extends State<WalletPage> {
               const SizedBox(height: 6),
               Text(
                 unpaidBills.isEmpty
-                    ? 'Tidak ada tagihan tertunda. Anda dapat menggunakan Bayar Nanti hingga ${money(service.postpaidLimit)} agar langsung keluar tanpa antre.'
-                    : '${unpaidBills.length} tagihan parkir belum dilunasi. Lunasi agar limit Bayar Nanti kembali penuh.',
-                style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                    ? 'Tidak ada tagihan tertunda. Maks. 1 tagihan berjalan hingga ${money(service.postpaidLimit)} (jatuh tempo 1×24 jam, auto-debit saat Top Up).'
+                    : service.postpaidOverdueCount > 0
+                    ? 'TERLAMBAT > 1×24 JAM! Akses masuk parkir otomatis diblokir hingga lunas. Lunasi sekarang atau Top Up Dompet (auto-debit).'
+                    : '1 tagihan berjalan belum lunas. Lunasi dalam 1×24 jam agar tidak kena auto-block (Top Up Dompet akan otomatis memotong tagihan ini).',
+                style: TextStyle(
+                  color: service.postpaidOverdueCount > 0
+                      ? AppColors.danger
+                      : AppColors.muted,
+                  fontWeight: service.postpaidOverdueCount > 0
+                      ? FontWeight.w700
+                      : FontWeight.normal,
+                  fontSize: 12,
+                ),
               ),
               if (unpaidBills.isNotEmpty) ...[
                 const SizedBox(height: 10),
-                ...unpaidBills.map(
-                  (b) => Padding(
+                ...unpaidBills.map((b) {
+                  final overdue = b['overdue'] == true;
+                  final dueAt = b['due_at'];
+                  return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          child: Text(
-                            '${b['plate']} · ${b['location_name'] ?? 'QPark'}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 13,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${b['plate']} · ${b['location_name'] ?? 'QPark'}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                            const SizedBox(width: 8),
+                            Text(
+                              money((b['amount'] as num?)?.toInt() ?? 0),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.danger,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          money((b['amount'] as num?)?.toInt() ?? 0),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.danger,
+                        if (dueAt is num)
+                          Text(
+                            overdue
+                                ? 'Lewat jatuh tempo (${wib(dueAt)}) · Auto-block aktif'
+                                : 'Jatuh tempo 1×24 jam: ${wib(dueAt)}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: overdue
+                                  ? AppColors.danger
+                                  : AppColors.muted,
+                            ),
                           ),
-                        ),
                       ],
                     ),
-                  ),
-                ),
+                  );
+                }),
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,

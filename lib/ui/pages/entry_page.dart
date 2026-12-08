@@ -21,6 +21,8 @@ class _EntryPageState extends State<EntryPage>
   String source = 'camera';
   String? vehicleType;
   String? registeredType, resolvedPlate, lookupError;
+  bool blockedByOverdue = false;
+  int overdueAmount = 0;
   String? ocrStatus;
   bool ocrSuccess = false;
   bool scanningOcr = false;
@@ -40,6 +42,8 @@ class _EntryPageState extends State<EntryPage>
       vehicleType = null;
       resolvedPlate = null;
       lookupError = null;
+      blockedByOverdue = false;
+      overdueAmount = 0;
       lookingUp = normalizedPlate.isNotEmpty;
     });
     if (normalizedPlate.isEmpty) return;
@@ -65,6 +69,8 @@ class _EntryPageState extends State<EntryPage>
       }
       setState(() {
         registeredType = r['vehicle_type'] as String?;
+        blockedByOverdue = r['blocked'] == true;
+        overdueAmount = (r['overdue_postpaid_amount'] as num?)?.toInt() ?? 0;
         resolvedPlate = value;
         lookingUp = false;
       });
@@ -195,6 +201,8 @@ class _EntryPageState extends State<EntryPage>
         plate.clear();
         registeredType = null;
         resolvedPlate = null;
+        blockedByOverdue = false;
+        overdueAmount = 0;
         lookupEpoch++;
       });
       showMessage(
@@ -364,6 +372,39 @@ class _EntryPageState extends State<EntryPage>
                     icon: const Icon(Icons.refresh),
                     label: Text(lookupError!),
                   ),
+                if (blockedByOverdue) ...[
+                  Container(
+                    key: const Key('entry-overdue-block'),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.danger.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.danger),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.block_rounded,
+                          color: AppColors.danger,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'AKSES MASUK DIBLOKIR (Auto-Block > 1×24 jam): Pemilik nopol ini memiliki tunggakan Bayar Nanti sebesar ${money(overdueAmount)}. Minta pengendara melunasi di aplikasi QPark (otomatis terpotong saat Top Up Dompet).',
+                            style: const TextStyle(
+                              color: AppColors.danger,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (registeredType != null) ...[
                   Text(
                     'Kategori tersimpan: ${registeredType == 'MOTOR' ? 'Motor' : 'Mobil'}',
@@ -415,6 +456,7 @@ class _EntryPageState extends State<EntryPage>
                   onPressed:
                       busy ||
                           scanningOcr ||
+                          blockedByOverdue ||
                           !s.online ||
                           (registeredType ?? vehicleType) == null ||
                           lookingUp ||
@@ -427,10 +469,16 @@ class _EntryPageState extends State<EntryPage>
                               true
                       ? null
                       : save,
-                  icon: const Icon(Icons.add_circle_outline),
+                  icon: Icon(
+                    blockedByOverdue
+                        ? Icons.block_rounded
+                        : Icons.add_circle_outline,
+                  ),
                   label: Text(
                     busy
                         ? 'Menyimpan…'
+                        : blockedByOverdue
+                        ? 'Diblokir · tunggakan Bayar Nanti'
                         : s.capacity?['categories']?[registeredType ??
                                   vehicleType]?['full'] ==
                               true

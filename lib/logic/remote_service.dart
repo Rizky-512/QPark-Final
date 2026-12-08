@@ -286,6 +286,10 @@ class RemoteService extends ChangeNotifier {
   bool walletLoaded = false;
   int postpaidLimit = 25000;
   int postpaidTotal = 0;
+  int postpaidUnpaidCount = 0;
+  int postpaidOverdueCount = 0;
+  int postpaidOverdueAmount = 0;
+  String? customerPhone;
   List<Json> postpaidBills = [];
   final List<Json> _pending = [];
   String get operationOwner => officer
@@ -426,11 +430,23 @@ class RemoteService extends ChangeNotifier {
     walletBalance = (r['balance'] as num?)?.toInt() ?? 0;
     walletTransactions = ((r['transactions'] as List?) ?? const [])
         .cast<Json>();
+    if (r['phone'] is String && (r['phone'] as String).isNotEmpty) {
+      customerPhone = r['phone'] as String;
+    }
     if (r['postpaid_limit'] is num) {
       postpaidLimit = (r['postpaid_limit'] as num).toInt();
     }
     if (r['postpaid_total'] is num) {
       postpaidTotal = (r['postpaid_total'] as num).toInt();
+    }
+    if (r['postpaid_unpaid_count'] is num) {
+      postpaidUnpaidCount = (r['postpaid_unpaid_count'] as num).toInt();
+    }
+    if (r['postpaid_overdue_count'] is num) {
+      postpaidOverdueCount = (r['postpaid_overdue_count'] as num).toInt();
+    }
+    if (r['postpaid_overdue_amount'] is num) {
+      postpaidOverdueAmount = (r['postpaid_overdue_amount'] as num).toInt();
     }
     if (r['postpaid_bills'] is List) {
       postpaidBills = (r['postpaid_bills'] as List).cast<Json>();
@@ -447,6 +463,21 @@ class RemoteService extends ChangeNotifier {
       walletBalance = (r['balance'] as num?)?.toInt() ?? walletBalance;
       if (r['transactions'] is List) {
         walletTransactions = (r['transactions'] as List).cast<Json>();
+      }
+      if (r['postpaid_total'] is num) {
+        postpaidTotal = (r['postpaid_total'] as num).toInt();
+      }
+      if (r['postpaid_unpaid_count'] is num) {
+        postpaidUnpaidCount = (r['postpaid_unpaid_count'] as num).toInt();
+      }
+      if (r['postpaid_overdue_count'] is num) {
+        postpaidOverdueCount = (r['postpaid_overdue_count'] as num).toInt();
+      }
+      if (r['postpaid_overdue_amount'] is num) {
+        postpaidOverdueAmount = (r['postpaid_overdue_amount'] as num).toInt();
+      }
+      if (r['postpaid_bills'] is List) {
+        postpaidBills = (r['postpaid_bills'] as List).cast<Json>();
       }
       walletLoaded = true;
       emit();
@@ -582,6 +613,25 @@ class RemoteService extends ChangeNotifier {
     if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
   }, idempotent: true);
 
+  Future<Json> saveCustomerPhone(String phone) async {
+    final r = await repository.request(
+      'POST',
+      '/api/customer/phone',
+      body: {'phone': phone},
+    );
+    if (!disposed) {
+      if (r['phone'] is String) customerPhone = r['phone'] as String;
+      emit();
+    }
+    return r;
+  }
+
+  Future<Json> quickCompleteSession(String sessionId) => post(
+    '/api/officer/quick-complete',
+    {'session_id': sessionId},
+    idempotent: true,
+  );
+
   Future<Json> payLater(String sessionId) async {
     final r = await post('/api/customer/pay-later', {
       'session_id': sessionId,
@@ -589,6 +639,15 @@ class RemoteService extends ChangeNotifier {
     if (!disposed) {
       if (r['postpaid_total'] is num) {
         postpaidTotal = (r['postpaid_total'] as num).toInt();
+      }
+      if (r['postpaid_unpaid_count'] is num) {
+        postpaidUnpaidCount = (r['postpaid_unpaid_count'] as num).toInt();
+      }
+      if (r['postpaid_overdue_count'] is num) {
+        postpaidOverdueCount = (r['postpaid_overdue_count'] as num).toInt();
+      }
+      if (r['postpaid_overdue_amount'] is num) {
+        postpaidOverdueAmount = (r['postpaid_overdue_amount'] as num).toInt();
       }
       if (r['postpaid_bills'] is List) {
         postpaidBills = (r['postpaid_bills'] as List).cast<Json>();
@@ -618,6 +677,15 @@ class RemoteService extends ChangeNotifier {
       }
       if (r['postpaid_total'] is num) {
         postpaidTotal = (r['postpaid_total'] as num).toInt();
+      }
+      if (r['postpaid_unpaid_count'] is num) {
+        postpaidUnpaidCount = (r['postpaid_unpaid_count'] as num).toInt();
+      }
+      if (r['postpaid_overdue_count'] is num) {
+        postpaidOverdueCount = (r['postpaid_overdue_count'] as num).toInt();
+      }
+      if (r['postpaid_overdue_amount'] is num) {
+        postpaidOverdueAmount = (r['postpaid_overdue_amount'] as num).toInt();
       }
       if (r['postpaid_bills'] is List) {
         postpaidBills = (r['postpaid_bills'] as List).cast<Json>();

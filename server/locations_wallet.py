@@ -156,7 +156,7 @@ def list_locations_with_capacity(db, include_inactive=False):
     return [location_capacity_item(db, dict(r)) for r in db.execute(sql).fetchall()]
 
 
-def wallet_view(db, owner):
+def wallet_view(db, owner, now=None):
     from .retail_qr import postpaid_view
     row = db.execute('SELECT balance, updated_at FROM wallets WHERE owner=?', (owner,)).fetchone()
     balance = row['balance'] if row else 0
@@ -168,7 +168,7 @@ def wallet_view(db, owner):
             (owner,),
         ).fetchall()
     ]
-    return {'balance': balance, 'transactions': txs, **postpaid_view(db, owner)}
+    return {'balance': balance, 'transactions': txs, **postpaid_view(db, owner, now)}
 
 
 def wallet_dispatch(store, db, method, path, query, data, token, now, owner):
@@ -263,12 +263,13 @@ def wallet_dispatch(store, db, method, path, query, data, token, now, owner):
     if path == '/api/wallet' and method == 'GET':
         if owner is None:
             raise RuleError('Identitas pelanggan diperlukan.', 'customer_identity', 401)
-        return wallet_view(db, owner)
+        return wallet_view(db, owner, now)
 
     if path == '/api/wallet/topup' and method == 'POST':
         if owner is None:
             raise RuleError('Identitas pelanggan diperlukan.', 'customer_identity', 401)
         def topup():
+            from .retail_qr import auto_debit_postpaid_on_topup
             amount = data.get('amount')
             if type(amount) is not int or amount < 1000 or amount > 10000000:
                 raise RuleError('Nominal top up harus antara Rp1.000 hingga Rp10.000.000.', 'amount', 400)
@@ -286,9 +287,11 @@ def wallet_dispatch(store, db, method, path, query, data, token, now, owner):
                 (tx_id, owner, 'TOPUP', amount, new_balance, 'Top up saldo Dompet QPark (simulasi)', data['operation_key'], now),
             )
             store.audit(db, 'WALLET_TOPUP', tx_id, owner, now, str(amount))
-            return {'balance': new_balance, 'transaction_id': tx_id}
+            deb = auto_debit_postpaid_on_topup(store, db, owner, now)
+            final_row = db.execute('SELECT balance FROM wallets WHERE owner=?', (owner,)).fetchone()
+            return {'balance': final_row['balance'] if final_row else new_balance, 'transaction_id': tx_id, **deb}
         res = store._operation(db, 'wallet_topup', data, owner, now, topup)
-        return {**res, **wallet_view(db, owner)}
+        return {**res, **wallet_view(db, owner, now)}
 
     if path == '/api/wallet/inspect' and method == 'POST':
         if owner is None:

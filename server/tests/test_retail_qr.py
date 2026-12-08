@@ -211,7 +211,13 @@ class RetailQrTest(unittest.TestCase):
         self.assertIsNotNone(ticket)
         self.assertEqual(ticket['id'], entry['session']['id'])
 
-        # Bayar Nanti (Postpaid) -> exit QR immediately valid, bill tracked, then settled with wallet!
+        # Top up wallet first, then test Bayar Nanti -> manual settle with wallet
+        self.store.dispatch(
+            'POST',
+            '/api/wallet/topup',
+            {'amount': 10000, 'operation_key': 'topup-pl-001'},
+            customer_key=self.cust_a,
+        )
         pl = self.store.dispatch(
             'POST',
             '/api/customer/pay-later',
@@ -222,12 +228,6 @@ class RetailQrTest(unittest.TestCase):
         self.assertEqual(pl['postpaid_total'], 4000)
         self.assertEqual(pl['session']['window_status'], 'VALID')
 
-        self.store.dispatch(
-            'POST',
-            '/api/wallet/topup',
-            {'amount': 10000, 'operation_key': 'topup-pl-001'},
-            customer_key=self.cust_a,
-        )
         settled = self.store.dispatch(
             'POST',
             '/api/customer/postpaid/settle',
@@ -259,6 +259,91 @@ class RetailQrTest(unittest.TestCase):
         )
         self.assertEqual(booked['booking']['estimated_cost'], 0)
         self.assertEqual(booked['booking']['promo_id'], 'PRM-SEED-EV1')
+
+    def test_bayar_nanti_safeguards_max1_autodebit_overdue_autoblock_and_phone(self):
+        # 1. Save active phone number
+        ph = self.store.dispatch(
+            'POST', '/api/customer/phone', {'phone': '+62 812-3456-7890'}, customer_key=self.cust_a
+        )
+        self.assertEqual(ph['phone'], '081234567890')
+
+        # 2. Register 2 cars for cust_a, enter Car 1 -> Pay Later -> Quick Complete exit
+        self.store.dispatch(
+            'POST', '/api/customer/vehicle-type', {'plate': 'AB5501AA', 'vehicle_type': 'MOBIL'}, customer_key=self.cust_a
+        )
+        self.store.dispatch(
+            'POST', '/api/customer/vehicle-type', {'plate': 'AB5502AA', 'vehicle_type': 'MOBIL'}, customer_key=self.cust_a
+        )
+        e1 = self.store.dispatch(
+            'POST', '/api/officer/entry',
+            {'plate': 'AB5501AA', 'vehicle_type': 'MOBIL', 'verified': True, 'image_source': 'manual', 'operation_key': 'bn-entry-0001'},
+            token=self.petugas_e,
+        )
+        pl1 = self.store.dispatch(
+            'POST', '/api/customer/pay-later',
+            {'session_id': e1['session']['id'], 'operation_key': 'bn-paylater-01'},
+            customer_key=self.cust_a,
+        )
+        self.assertEqual(pl1['postpaid_unpaid_count'], 1)
+        self.assertEqual(pl1['postpaid_total'], 4000)
+
+        # Quick exit releases slot immediately
+        qc = self.store.dispatch(
+            'POST', '/api/officer/quick-complete',
+            {'session_id': e1['session']['id'], 'operation_key': 'bn-qcomplete-1'},
+            token=self.petugas_e,
+        )
+        self.assertTrue(qc['completed'])
+        self.assertEqual(qc['session']['state'], 'COMPLETED')
+
+        # 3. Enter Car 2 within 24h (allowed because not yet overdue), but 2nd Bayar Nanti is BLOCKED (max 1 active)!
+        e2 = self.store.dispatch(
+            'POST', '/api/officer/entry',
+            {'plate': 'AB5502AA', 'vehicle_type': 'MOBIL', 'verified': True, 'image_source': 'manual', 'operation_key': 'bn-entry-0002'},
+            token=self.petugas_e,
+        )
+        with self.assertRaises(RuleError) as ctx_max1:
+            self.store.dispatch(
+                'POST', '/api/customer/pay-later',
+                {'session_id': e2['session']['id'], 'operation_key': 'bn-paylater-02'},
+                customer_key=self.cust_a,
+            )
+        self.assertEqual(ctx_max1.exception.code, 'postpaid_active_limit')
+
+        # 4. Advance clock past 24 hours & re-login officer for next shift -> lookup & entry AUTO-BLOCKED!
+        self.now += 86401
+        self.petugas_e = self.store.dispatch(
+            'POST', '/api/login', {'username': 'petugas_e', 'password': 'petugas123'}
+        )['token']
+        lookup = self.store.dispatch(
+            'GET', '/api/officer/vehicle-type?plate=AB5501AA', token=self.petugas_e, customer_key=''
+        )
+        self.assertTrue(lookup['blocked'])
+        self.assertEqual(lookup['overdue_postpaid_amount'], 4000)
+
+        with self.assertRaises(RuleError) as ctx_block:
+            self.store.dispatch(
+                'POST', '/api/officer/entry',
+                {'plate': 'AB5501AA', 'vehicle_type': 'MOBIL', 'verified': True, 'image_source': 'manual', 'operation_key': 'bn-entry-0003'},
+                token=self.petugas_e,
+            )
+        self.assertEqual(ctx_block.exception.code, 'postpaid_overdue')
+
+        # 5. Top Up Dompet QPark Rp10.000 -> AUTO-DEBIT Rp4.000 settles bill -> net balance Rp6.000 -> entry UNBLOCKED!
+        tu = self.store.dispatch(
+            'POST', '/api/wallet/topup',
+            {'amount': 10000, 'operation_key': 'bn-topup-autodebit'},
+            customer_key=self.cust_a,
+        )
+        self.assertEqual(tu['auto_debited_amount'], 4000)
+        self.assertEqual(tu['balance'], 6000)
+        self.assertEqual(tu['postpaid_total'], 0)
+        self.assertEqual(tu['postpaid_overdue_count'], 0)
+
+        lookup_after = self.store.dispatch(
+            'GET', '/api/officer/vehicle-type?plate=AB5501AA', token=self.petugas_e, customer_key=''
+        )
+        self.assertFalse(lookup_after['blocked'])
 
 
 if __name__ == '__main__':

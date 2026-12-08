@@ -370,12 +370,29 @@ class _AdminPageState extends State<AdminPage> {
         if (busy) const LinearProgressIndicator(),
         if (error != null)
           Text(error!, style: const TextStyle(color: AppColors.danger)),
-        LocationQrPosterCard(
-          locationId: currentLocId,
-          locationName: currentLocName,
-          address: currentLocAddress,
-          motorRate: currentMotorRate,
-          carRate: currentCarRate,
+        SurfaceCard(
+          padding: 12,
+          child: ExpansionTile(
+            tilePadding: const EdgeInsets.symmetric(horizontal: 6),
+            title: const Text(
+              'Poster QR Lokasi PDF (Opsional untuk Tenant / Ruko)',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+            ),
+            subtitle: const Text(
+              'Jalur masuk utama menggunakan OCR Foto Plat oleh Petugas. Buka jika ingin mencetak poster QR lokasi.',
+              style: TextStyle(color: AppColors.muted, fontSize: 12),
+            ),
+            children: [
+              const SizedBox(height: 8),
+              LocationQrPosterCard(
+                locationId: currentLocId,
+                locationName: currentLocName,
+                address: currentLocAddress,
+                motorRate: currentMotorRate,
+                carRate: currentCarRate,
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 24),
         if (isSuper) ...[
