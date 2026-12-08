@@ -21,21 +21,21 @@ class CustomerAccessTest(unittest.TestCase):
         # Even a real staff token does not grant customer endpoints access.
         self.assertIsNone(self.request('GET', '/api/ticket?plate=PRIVATE1', token=self.token)[1]['session'])
 
-    def test_cannot_rebind_or_link_without_staff_verification(self):
-        self.enter('OWNED1')
+    def test_legacy_link_endpoints_removed_and_autotiket_scoped(self):
+        # Register vehicle under customer A -> Auto-Tiket binds automatically on officer entry
+        self.assertEqual(self.request('POST', '/api/customer/vehicle-type', {'plate': 'OWNED1', 'vehicle_type': 'MOBIL'})[0], 200)
+        entry = self.request('POST', '/api/officer/entry', {
+            'plate': 'OWNED1', 'verified': True, 'image_source': 'manual', 'operation_key': uid('op'),
+        }, self.token)[1]
+        self.assertTrue(entry['auto_linked'])
+        # Customer B cannot claim OWNED1 or call retired link endpoints
         self.customer_key = 'b' * 48
-        code = self.request('POST', '/api/customer/code', {'plate': 'OWNED1'})[1]['code']
-        data = {'plate': 'OWNED1', 'code': code, 'verified': True}
-        self.assertEqual(self.request('POST', '/api/officer/link', data)[0], 401)
-        self.assertEqual(self.request('POST', '/api/officer/link', {**data, 'verified': False}, self.token)[0], 400)
-        self.assertEqual(self.request('POST', '/api/officer/link', data, self.token)[0], 409)
+        self.assertEqual(self.request('POST', '/api/customer/vehicle-type', {'plate': 'OWNED1', 'vehicle_type': 'MOBIL'})[0], 409)
+        self.assertEqual(self.request('POST', '/api/customer/code', {'plate': 'OWNED1'})[0], 404)
+        self.assertEqual(self.request('POST', '/api/officer/link', {'plate': 'OWNED1', 'code': 'ABC', 'verified': True}, self.token)[0], 404)
 
-    def test_missing_identity_and_expired_code(self):
+    def test_missing_identity_rejected(self):
         self.enter('EXPIRE1')
-        code = self.request('POST', '/api/customer/code', {'plate': 'EXPIRE1'})[1]['code']
-        with self.store.connection() as db:
-            db.execute('UPDATE customer_codes SET expires_at=0')
-        self.assertEqual(self.request('POST', '/api/officer/link', {'plate': 'EXPIRE1', 'code': code, 'verified': True}, self.token)[0], 400)
         self.customer_key = ''
         self.assertEqual(self.request('GET', '/api/history?plate=EXPIRE1')[0], 401)
 

@@ -26,8 +26,13 @@ class StoreTest(unittest.TestCase):
         return self.call('payment',invoice_id=i['id'],outcome=outcome,operation_key=key or uid('op'))
     def paid(self):
         s=self.enter();return self.pay(self.invoice(s))['session']
-    def authorize(self,s,key=None):
-        return self.call('officer/authorize',qr=s['exit_qr'],plate=s['plate'],verified=True,operation_key=key or uid('op'))['session']
+    def quick_exit(self,s,key=None):
+        return self.call('officer/quick-complete',session_id=s['id'],operation_key=key or uid('op'))['session']
+    def manual_authorize(self,s,key=None):
+        q=self.call('officer/manual-quote',session_id=s['id'])
+        inv=q['invoice']
+        due=inv['amount'] if inv else 0
+        return self.call('officer/manual-pay',session_id=s['id'],invoice_id=inv['id'] if inv else None,expected_amount=due,received=due,plate=s['plate'],verified=True,operation_key=key or uid('op'))['session']
     def finish(self,s,path='complete',key=None):
         return self.call('officer/'+path,session_id=s['id'],authorization_id=s['authorization']['id'],passed=True,operation_key=key or uid('op'))['session']
     def rows(self,table):
@@ -71,7 +76,7 @@ class StoreTest(unittest.TestCase):
             self.assertEqual(sum(x is not None for x in results),1)
             self.assertEqual(self.get('capacity')['occupied'],20)
             winner=next(x for x in results if x)
-            paid=self.pay(self.invoice(winner))['session'];self.finish(self.authorize(paid))
+            paid=self.pay(self.invoice(winner))['session'];self.quick_exit(paid)
             self.assertEqual(self.get('capacity')['available'],1)
     def test_AT12_13_snapshot(self):
         s=self.enter();self.now+=7140;i=self.invoice(s);self.now+=120
@@ -102,51 +107,49 @@ class StoreTest(unittest.TestCase):
         self.now+=5000;self.assertEqual(self.invoice(s)['id'],p['id'])
         new=self.pay(p)['session'];self.assertEqual(new['window']['deadline'],self.now+900)
         self.assertNotEqual(new['exit_qr'],old)
-        with self.assertRaisesRegex(RuleError,'versi lama'):self.call('officer/scan',qr=old)
         self.now+=901;self.assertNotEqual(self.invoice(new)['id'],p['id'])
         self.assertEqual(len([i for i in self.rows('invoices') if i['kind']=='PENALTY']),2)
-    def test_AT21_wrong_plate(self):
+    def test_AT21_legacy_qr_exit_removed(self):
         s=self.paid()
-        with self.assertRaises(RuleError):self.call('officer/authorize',qr=s['exit_qr'],plate='B9999',verified=True,operation_key=uid('op'))
-        with self.assertRaises(RuleError):self.call('officer/authorize',qr=s['exit_qr'],plate=s['plate'],verified=False,operation_key=uid('op'))
+        with self.assertRaises(RuleError):self.call('officer/scan',qr=s['exit_qr'])
+        with self.assertRaises(RuleError):self.call('officer/authorize',qr=s['exit_qr'],plate=s['plate'],verified=True,operation_key=uid('op'))
     def test_AT22_deadline_boundaries(self):
         for n,offset in enumerate((-1,0,1)):
             s=self.enter('D'+str(n));s=self.pay(self.invoice(s))['session'];self.now=s['window']['deadline']+offset
             if offset>0:
-                with self.assertRaises(RuleError):self.authorize(s)
-            else:self.assertEqual(self.authorize(s)['state'],'EXIT_AUTHORIZED')
+                with self.assertRaises(RuleError):self.quick_exit(s)
+            else:self.assertEqual(self.quick_exit(s)['state'],'COMPLETED')
     def test_AT23_24_complete_once(self):
-        s=self.authorize(self.paid());self.assertEqual(self.get('capacity')['occupied'],1)
+        s=self.manual_authorize(self.paid());self.assertEqual(self.get('capacity')['occupied'],1)
         self.now+=119;key=uid('op');done=self.finish(s,key=key)
         self.assertEqual(done['state'],'COMPLETED');self.assertIsNone(done['exit_qr'])
         self.finish(s,key=key);self.finish(s)
         self.assertEqual(self.get('capacity')['available'],20)
-        with self.assertRaisesRegex(RuleError,'selesai'):self.call('officer/scan',qr=s['exit_qr'])
     def test_AT25_authorization_boundary(self):
-        s=self.paid();self.now=s['window']['deadline'];a=self.authorize(s);self.now+=120
+        s=self.paid();self.now=s['window']['deadline'];a=self.manual_authorize(s);self.now+=120
         with self.assertRaises(RuleError):self.finish(a)
         current=self.get('ticket?plate=B123AB')['session'];self.assertEqual(current['state'],'IN_AREA')
         self.assertEqual(self.get('capacity')['occupied'],1)
         self.assertEqual(len([i for i in current['invoices'] if i['kind']=='PENALTY']),1)
     def test_AT25_cancel(self):
-        a=self.authorize(self.paid());self.finish(a,'cancel')
+        a=self.manual_authorize(self.paid());self.finish(a,'cancel')
         self.assertEqual(self.get('capacity')['occupied'],1)
         self.assertEqual(self.get('ticket?plate=B123AB')['session']['state'],'IN_AREA')
-    def test_AT26_parallel_authorize(self):
+    def test_AT26_parallel_quick_exit(self):
         s=self.paid()
-        with concurrent.futures.ThreadPoolExecutor(10) as ex:res=list(ex.map(lambda _:self.authorize(s),range(10)))
-        self.assertEqual(len({r['authorization']['id'] for r in res}),1)
-    def test_AT27_invalid_tokens(self):
+        with concurrent.futures.ThreadPoolExecutor(10) as ex:res=list(ex.map(lambda _:self.quick_exit(s),range(10)))
+        self.assertTrue(all(r['state']=='COMPLETED' for r in res))
+        self.assertEqual(self.get('capacity')['available'],20)
+    def test_AT27_unpaid_cannot_quick_exit(self):
         s=self.enter();self.assertIsNone(s['exit_qr'])
-        for token in ('random','QPP.invoice','QPX.unknown'):
-            with self.assertRaises(RuleError):self.call('officer/scan',qr=token)
+        with self.assertRaises(RuleError):self.quick_exit(s)
         paid=self.pay(self.invoice(s))['session'];self.now+=901
-        with self.assertRaisesRegex(RuleError,'habis'):self.call('officer/scan',qr=paid['exit_qr'])
+        with self.assertRaises(RuleError):self.quick_exit(paid)
     def test_AT31_audit_no_secret(self):
-        s=self.paid();self.finish(self.authorize(s));self.call('logout')
+        s=self.paid();self.quick_exit(s);self.call('logout')
         audit=json.dumps(self.rows('audit'))
         for forbidden in (self.token,s['exit_qr'],'Testing123!'):self.assertNotIn(forbidden,audit)
-        for event in ('ENTRY','LOGIN','LOGOUT','INVOICE_CREATED','PAYMENT_SUCCESS','AUTHORIZE','EXIT'):self.assertIn(event,audit)
+        for event in ('ENTRY','LOGIN','LOGOUT','INVOICE_CREATED','PAYMENT_SUCCESS','EXIT'):self.assertIn(event,audit)
     def test_AT34_restart_restore(self):
         s=self.paid();snapshot=Path(self.tmp.name)/'backup.db'
         with self.store.connection() as source:
@@ -159,7 +162,7 @@ class StoreTest(unittest.TestCase):
         self.now+=8*3600
         with self.assertRaises(RuleError):self.get('officer/monitor')
     def test_AT40_authorized_past_deadline(self):
-        s=self.paid();self.now=s['window']['deadline'];a=self.authorize(s);self.now+=119
+        s=self.paid();self.now=s['window']['deadline'];a=self.manual_authorize(s);self.now+=119
         done=self.finish(a);self.assertEqual(done['amount_paid'],7000)
         self.assertFalse(any(i['kind']=='PENALTY' for i in done['invoices']))
     def test_simulator_can_be_disabled(self):

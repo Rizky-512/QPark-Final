@@ -1,6 +1,5 @@
 """Customer authorization at the HTTP boundary; plates are never credentials."""
 import re
-import secrets
 from urllib.parse import urlsplit, parse_qs
 from .rules import RuleError, plate
 
@@ -42,35 +41,6 @@ class CustomerAccessMixin:
         category = category_request(self, db, method, path, query, data, token, now, owner)
         if category is not None:
             return category
-        if path == '/api/customer/code' and method == 'POST':
-            if owner is None:
-                raise RuleError('Identitas perangkat diperlukan.', 'customer_identity', 401)
-            p = plate(data.get('plate'))
-            code = secrets.token_hex(6).upper()
-            db.execute('DELETE FROM customer_codes WHERE owner=? OR expires_at<=?', (owner, now))
-            db.execute('INSERT INTO customer_codes VALUES(?,?,?,?)', (digest(code), owner, p, now+900))
-            return {'code': code, 'expires_at': now+900}
-
-        # Staff must physically verify the plate before binding an unowned ticket.
-        if path == '/api/officer/link' and method == 'POST':
-            officer = self._officer_row(db, token, now)
-            actor = officer['id']
-            p = plate(data.get('plate'))
-            session = db.execute("SELECT id, location_id FROM sessions WHERE plate=? AND state!='COMPLETED'", (p,)).fetchone()
-            if not session or data.get('verified') is not True:
-                raise RuleError('Verifikasi kendaraan aktif terlebih dahulu.', 'verification', 400)
-            self._check_session_location(officer, dict(session))
-            link = db.execute('SELECT * FROM customer_codes WHERE digest=? AND plate=? AND expires_at>?',
-                              (digest(str(data.get('code', '')).strip().upper()), p, now)).fetchone()
-            if not link:
-                raise RuleError('Kode tidak valid atau kedaluwarsa.', 'link_code', 400)
-            existing = db.execute('SELECT owner FROM customer_links WHERE session_id=?', (session['id'],)).fetchone()
-            if existing and existing['owner'] != link['owner']:
-                raise RuleError('Tiket sudah terhubung ke pelanggan lain.', 'ticket_owner', 409)
-            db.execute('INSERT OR IGNORE INTO customer_links VALUES(?,?)', (session['id'], link['owner']))
-            # Retain code until expiry so a lost response can safely replay this binding.
-            self.audit(db, 'CUSTOMER_LINK', session['id'], actor, now)
-            return {'linked': True}
 
         if path in ('/api/ticket', '/api/history', '/api/invoice', '/api/payment'):
             if owner is None:

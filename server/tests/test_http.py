@@ -32,8 +32,10 @@ class HTTPTest(unittest.TestCase):
         except HTTPError as e:return e.code,json.load(e)
     def enter(self,p):
         session=self.request('POST','/api/officer/entry',{'plate':p,'verified':True,'image_readable':True,'image_source':'test_photo','operation_key':uid('op')},self.token)[1]['session']
-        code=self.request('POST','/api/customer/code',{'plate':p})[1]['code']
-        self.assertEqual(self.request('POST','/api/officer/link',{'plate':p,'code':code,'verified':True},self.token)[0],200)
+        from server.store import digest
+        with self.store.connection() as db:
+            db.execute('INSERT OR IGNORE INTO customer_links(session_id, owner) VALUES(?,?)', (session['id'], 'demo:' + digest(self.customer_key)))
+            db.commit()
         return session
     def test_two_independent_clients_and_auth(self):
         self.assertEqual(self.request('GET','/api/officer/monitor')[0],401)

@@ -62,7 +62,7 @@ Database pusat tetap `data/qpark_server_v3.db` agar data v3 dapat dilanjutkan. U
 
 Migrasi v4 menambahkan peran, jenis kendaraan, tarif sesi, dan rincian metode pembayaran. Sesi lama tetap Mobil dengan tarif Rp7.000. Transaksi tidak dihapus. Pada migrasi v4 pertama, akun bernama `admin` dan `petugas` disetel sesuai password awal di tabel di atas; sesi login lama kedua akun dicabut. Setelah itu, restart tidak mereset password yang sudah diubah admin.
 
-Backup: `py -3 scripts/backup_database.py data/qpark_server_v3.db backup/qpark.db`. Database v2 berbasis transaksi tunai tidak otomatis diubah menjadi sesi v3/v4. Utilitas `scripts/import_legacy.py` tetap tersedia untuk arsip transaksi lama.
+Backup: `py -3 scripts/backup_database.py data/qpark_server_v3.db backup/qpark.db`.
 
 ## Akses dari HP atau perangkat lain
 
@@ -92,7 +92,7 @@ Untuk APK dengan backend Supabase, gunakan `flutter build apk --debug --dart-def
 
 Jika build Android berhenti pada `compileDebugJavaWithJavac` dengan pesan `Cannot query the value of this provider because it has no value available`, jalankan `flutter doctor -v` terlebih dahulu. Pada komputer pengembangan QPark, SDK Platform 36 tercatat terpasang tetapi `platforms/android-36/android.jar` dan `core-for-system-modules.jar` hilang. Memasang ulang platform SDK memulihkan berkas tersebut. Periksa kelengkapan SDK sebelum mengganti versi Gradle atau Kotlin. Gunakan Android Studio SDK Manager untuk memasang ulang **Android SDK Platform 36**, atau pindahkan instalasi platform yang tidak lengkap ke cadangan di luar direktori SDK lalu jalankan `sdkmanager "platforms;android-36"` dari Android SDK Command-line Tools. Jangan menghapus seluruh SDK atau data aplikasi untuk memperbaiki paket platform ini.
 
-`docs/PERUBAHAN_V4.md` menjelaskan perubahan kebutuhan terhadap SRS sebelumnya. Prototipe Flet dan dokumentasi v2/v3 telah dikeluarkan dari versi aktif; arsipnya tetap tersedia di [riwayat GitHub sebelum perapian](https://github.com/Rizky-512/QPark-Final/tree/f71d823).
+Dokumentasi prototipe versi awal (v2–v5) telah dibersihkan dari folder aktif agar repo ringkas; arsip lengkapnya tetap tersimpan di riwayat Git.
 
 Smoke test browser opsional untuk developer: pasang Node.js dan Playwright (`npm install --no-save playwright` serta `npx playwright install chromium`), lalu `node scripts/browser_smoke.cjs`. Tes memakai database sementara dan port 7367; `PYTHON`, `QPARK_TEST_PORT`, dan `PLAYWRIGHT_CHROMIUM_EXECUTABLE` dapat dikonfigurasi. Node/Playwright tidak diperlukan untuk menjalankan aplikasi biasa.
 

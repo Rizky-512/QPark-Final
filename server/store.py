@@ -376,27 +376,6 @@ class Store(ManagementMixin, CustomerAccessMixin):
                     self.audit(db,'ENTRY',sid,actor,now,data['image_source'],location_id=loc_id)
                     return {'session_id':sid,'auto_linked':auto_linked}
                 return self._operation(db,'entry',data,actor,now,enter)
-            if method=='POST' and path=='/api/officer/scan':
-                w,s=self._token_window(db,data.get('qr',''))
-                self._check_session_location(officer, s)
-                if s['state']!='EXIT_AUTHORIZED' and now>w['deadline']:
-                    raise RuleError('Izin 15 menit habis. Lunasi tagihan tambahan sesuai tarif kendaraan.','window_expired')
-                return {'session':self._view(db,s['id'],now)}
-            if method=='POST' and path=='/api/officer/authorize':
-                def authorize():
-                    w,s=self._token_window(db,data.get('qr',''))
-                    self._check_session_location(officer, s)
-                    if data.get('verified') is not True or plate(data.get('plate'))!=s['plate']:
-                        raise RuleError('Nopol kendaraan harus cocok dan diverifikasi petugas.','plate_mismatch')
-                    existing=db.execute("SELECT id FROM authorizations WHERE session_id=? AND state='ACTIVE'",(s['id'],)).fetchone()
-                    if existing:return {'session_id':s['id'],'authorization_id':existing['id']}
-                    if now>w['deadline']:raise RuleError('Izin 15 menit habis. Lunasi tagihan tambahan sesuai tarif kendaraan.','window_expired')
-                    aid=uid('AUTH')
-                    db.execute("INSERT INTO authorizations VALUES(?,?,?,?,?,?,'ACTIVE')",(aid,s['id'],w['id'],actor,now,now+AUTH_SECONDS))
-                    db.execute("UPDATE sessions SET state='EXIT_AUTHORIZED' WHERE id=?",(s['id'],))
-                    self.audit(db,'AUTHORIZE',aid,actor,now)
-                    return {'session_id':s['id'],'authorization_id':aid}
-                return self._operation(db,'authorize',data,actor,now,authorize)
             if method=='POST' and path in ('/api/officer/complete','/api/officer/cancel'):
                 complete=path.endswith('/complete')
                 def finish():
