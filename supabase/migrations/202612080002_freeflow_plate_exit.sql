@@ -6,6 +6,7 @@ begin
   if to_regprocedure('public.qpark_request_v9(text,text,jsonb,jsonb,text)') is null then
     alter function public.qpark_request(text, text, jsonb, jsonb, text)
       rename to qpark_request_v9;
+    revoke all on function public.qpark_request_v9(text, text, jsonb, jsonb, text) from public, anon, authenticated;
   end if;
 end $$;
 
@@ -19,22 +20,36 @@ create or replace function public.qpark_request(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public, pg_temp
+set search_path = ''
 as $$
 declare
   moment timestamptz := clock_timestamp();
-  owner_key text := public.qpark_customer_owner();
+  owner_key text;
   op_key text;
   replay jsonb;
   sid text;
   sess public.qpark_parking_sessions%rowtype;
-  owns_plate boolean := false;
+  owns_session boolean := false;
   view_json jsonb;
 begin
   if p_path = '/api/customer/simulate-exit' and p_method = 'POST' then
+    if jsonb_typeof(p_body) is distinct from 'object' or jsonb_typeof(p_query) is distinct from 'object' then
+      perform public.qpark_fail('Payload JSON harus objek.', 'payload', 400);
+    end if;
+
+    if auth.uid() is not null then
+      if not exists(select 1 from public.profiles where id = auth.uid() and active) then
+        perform public.qpark_fail('Akun tidak aktif.', 'customer_identity', 403);
+      end if;
+      owner_key := 'user:' || auth.uid()::text;
+    elsif p_query->>'_customer_key' ~ '^[a-f0-9]{48}$' then
+      owner_key := 'demo:' || encode(extensions.digest(p_query->>'_customer_key', 'sha256'), 'hex');
+    end if;
+
     if owner_key is null then
       perform public.qpark_fail('Identitas pelanggan diperlukan.', 'customer_identity', 401);
     end if;
+
     perform public.qpark_maintain(moment);
     op_key := p_body->>'operation_key';
     replay := public.qpark_operation_replay(op_key, 'customer_simulate_exit', owner_key, p_body);
@@ -44,13 +59,16 @@ begin
       if not found then
         perform public.qpark_fail('Sesi parkir tidak ditemukan.', 'not_found', 404);
       end if;
-      select exists(
-        select 1 from public.qpark_vehicle_categories
-        where plate = sess.plate and owner = owner_key
-      ) into owns_plate;
-      if sess.customer_key is not null and sess.customer_key <> owner_key and not owns_plate then
+
+      select (
+        exists(select 1 from public.qpark_customer_links where session_id = sess.id and owner = owner_key)
+        or exists(select 1 from public.qpark_vehicle_categories where plate = sess.plate and owner = owner_key)
+      ) into owns_session;
+
+      if not owns_session then
         perform public.qpark_fail('Tiket parkir ini bukan milik akun Anda.', 'forbidden', 403);
       end if;
+
       if sess.state <> 'COMPLETED' then
         view_json := public.qpark_session_view(sess.id, moment, false);
         if view_json->>'window_status' <> 'VALID' then
@@ -60,9 +78,11 @@ begin
         update public.qpark_parking_sessions set state = 'COMPLETED', exited_at = moment, exited_by = null where id = sess.id;
         perform public.qpark_audit_event('EXIT', sess.id, owner_key, moment, 'FREEFLOW_SIMULATED');
       end if;
+
       replay := jsonb_build_object('session_id', sess.id, 'completed', true);
       perform public.qpark_operation_save(op_key, 'customer_simulate_exit', owner_key, p_body, replay, moment);
     end if;
+
     return replay || jsonb_build_object(
       'session', public.qpark_session_view(replay->>'session_id', moment, false),
       'server_time', public.qpark_epoch(moment)
