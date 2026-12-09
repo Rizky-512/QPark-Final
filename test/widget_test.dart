@@ -226,7 +226,7 @@ void main() {
               expect(find.text('Analisis Parkir'), findsOneWidget);
             }
             if (index == 2) {
-              await tester.tap(find.text('Bayar manual'));
+              await tester.tap(find.text('Kasir & Loket'));
               await settle(tester);
               expect(tester.takeException(), isNull);
             }

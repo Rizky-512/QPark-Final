@@ -8,11 +8,11 @@ import 'ux_flow_test.dart' show Scenario, mount, tap;
 import 'widget_test.dart' show settle;
 
 class CheckoutScenario extends Scenario {
-  String? quotedId;
+  String? inspectedCode;
   @override
   Future<http.Response> respond(http.Request request) {
-    if (request.url.path == '/api/officer/manual-quote') {
-      quotedId = jsonDecode(request.body)['session_id'] as String;
+    if (request.url.path == '/api/officer/cashier-inspect') {
+      inspectedCode = jsonDecode(request.body)['qr'] as String;
     }
     return super.respond(request);
   }
@@ -29,10 +29,10 @@ void main() {
     expect(find.text('Buka tagihan / kasir'), findsNothing);
     await tap(tester, find.text('Belum bayar (1)'));
     await tap(tester, find.text('Buka tagihan / kasir'));
-    expect(scenario.quotedId, 'QP-test-session');
+    expect(scenario.inspectedCode, 'QPK.QP-test-session');
     expect(scenario.quotes, 1);
-    expect(find.text('Uang diterima (Rp)'), findsOneWidget);
-    expect(scenario.calls, isNot(contains('/api/officer/manual-pay')));
+    expect(find.byKey(const Key('cashier-cash-input')), findsOneWidget);
+    expect(scenario.calls, isNot(contains('/api/officer/cashier-settle')));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

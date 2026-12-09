@@ -35,7 +35,7 @@ Password awal ini merupakan akun demo untuk prototipe. Admin dapat mengubah pass
 |---|---|
 | Tamu (Tanpa Login) | Cek sisa slot Mobil, Motor, EV Charging, dan promo aktif real-time |
 | Pengendara | 1× Login Google, klaim nopol unik (maks. 2 Mobil & 2 Motor), Auto-Tiket, Dompet QPark, Bayar Nanti (4 pengaman), Booking EV plat biru, Simulasi Keluar (tanpa QR keluar), Bukti Transaksi PDF |
-| Petugas & Kasir | Catat masuk via OCR foto plat nomor on-device (dengan auto-block tunggakan >24 jam), **Tracking Plat Keluar (OCR / Simulasi Slot +1)**, Mode Kasir Tenant (validasi promo belanja), Bayar tunai/manual, seluruh riwayat |
+| Petugas & Kasir | Catat masuk via OCR foto plat nomor on-device (dengan auto-block tunggakan >24 jam & nopol terblokir), **Tracking Plat Keluar (100% Free-Flow OCR / Auto-Exit Slot +1)**, **Kasir Tenant & Loket Tunai Dalam Gedung (*Pay-Before-Drive* + kalkulator kembalian & promo belanja)**, seluruh riwayat |
 | Pengelola / Admin | Semua fitur petugas; atur tarif/kapasitas/promo time-gated; kelola akun staf; Poster QR PDF tenant (opsional); serta menu **Analisis** (ML Regresi Linear & Logistik + AI Gemini) |
 
 ## Alur Singkat Penggunaan (End-to-End Free-Flow)

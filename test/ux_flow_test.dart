@@ -51,6 +51,13 @@ class Scenario {
       case '/api/officer/complete':
         session.addAll({'state': 'COMPLETED', 'authorization': null});
         data['session'] = session;
+      case '/api/officer/cashier-inspect':
+        quotes++;
+        data.addAll({
+          'session': session,
+          'due_amount': 7000,
+          'already_paid': session['window_status'] == 'VALID',
+        });
       case '/api/officer/manual-quote':
       case '/api/invoice':
         quotes++;
@@ -224,21 +231,20 @@ void main() {
     },
   );
   testWidgets(
-    'Manual quote auto-load and form survives switching exit method',
+    'Indoor Kasir & Loket cash calculator auto-loads and survives switching exit tab',
     (tester) async {
       final scenario = Scenario();
       await mount(tester, scenario, role: 'PETUGAS');
       await tap(tester, find.byKey(const Key('nav-2')));
-      await tap(tester, find.text('Bayar manual'));
-      await tap(tester, find.byType(DropdownButtonFormField<String>));
-      await tap(tester, find.text('B123AB · Mobil').last);
+      await tap(tester, find.text('Kasir & Loket'));
+      await tap(tester, find.text('B123AB'));
       expect(scenario.quotes, 1);
-      final cash = find.widgetWithText(TextField, 'Uang diterima (Rp)');
+      final cash = find.byKey(const Key('cashier-cash-input'));
       await tester.enterText(cash, '10000');
       await settle(tester);
       expect(find.text('Kembalian: Rp3.000'), findsOneWidget);
       await tap(tester, find.text('Tracking plat'));
-      await tap(tester, find.text('Bayar manual'));
+      await tap(tester, find.text('Kasir & Loket'));
       expect(tester.widget<TextField>(cash).controller!.text, '10000');
       expect(scenario.quotes, 1);
       expect(tester.takeException(), isNull);

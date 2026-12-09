@@ -7,9 +7,8 @@ import '../../logic/plate_ocr.dart';
 import '../common.dart';
 import '../remote_common.dart';
 import 'cashier_checkout_section.dart';
-import 'manual_payment_page.dart';
 
-enum _ExitTab { plate, cashier, manual }
+enum _ExitTab { plate, cashier }
 
 class ExitPage extends StatefulWidget {
   const ExitPage({
@@ -32,12 +31,13 @@ class _ExitPageState extends State<ExitPage>
   final plateInput = TextEditingController();
   bool busy = false;
   bool scanningOcr = false;
+  bool autoExitOnOcr = true;
   String? ocrStatus;
   bool ocrSuccess = false;
   String? checkedPlate;
   String? completingId;
   String? lastExitedPlate;
-  String? manualSessionId;
+  String? cashierSessionId;
   _ExitTab tab = _ExitTab.plate;
   Timer? ticker;
 
@@ -47,8 +47,8 @@ class _ExitPageState extends State<ExitPage>
   @override
   void initState() {
     super.initState();
-    manualSessionId = widget.sessionId;
-    if (widget.sessionId != null) tab = _ExitTab.manual;
+    cashierSessionId = widget.sessionId;
+    if (widget.sessionId != null) tab = _ExitTab.cashier;
     ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && widget.active && widget.args.service.foreground) {
         setState(() {});
@@ -60,8 +60,8 @@ class _ExitPageState extends State<ExitPage>
   void didUpdateWidget(covariant ExitPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.requestId != oldWidget.requestId) {
-      manualSessionId = widget.sessionId;
-      tab = _ExitTab.manual;
+      cashierSessionId = widget.sessionId;
+      tab = _ExitTab.cashier;
     }
   }
 
@@ -123,6 +123,17 @@ class _ExitPageState extends State<ExitPage>
           checkedPlate = ocr.plate!;
           ocrStatus = 'Plat keluar terbaca otomatis: ${ocr.plate!}.';
         });
+        // True Free-Flow simulation: if already PAID or BAYAR NANTI and Auto-Exit is ON, complete immediately!
+        if (autoExitOnOcr) {
+          final found = _findSessionByPlate(ocr.plate!);
+          if (found != null) {
+            final st = operationalStatus(found, widget.args.service.serverNow);
+            if (st == OperationalStatus.paid ||
+                st == OperationalStatus.authorized) {
+              await _completeFreeFlowExit(found);
+            }
+          }
+        }
       } else {
         setState(() {
           scanningOcr = false;
@@ -244,8 +255,8 @@ class _ExitPageState extends State<ExitPage>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const PageHeading(
-          'Tracking plat keluar (tanpa palang)',
-          'Foto plat kendaraan keluar dengan OCR atau klik simulasi keluar. Jika sudah Lunas / Bayar Nanti, slot otomatis bertambah +1 tanpa QR keluar.',
+          'Tracking plat keluar (100% Free-Flow)',
+          'Pintu keluar bebas transaksi tunai & bebas palang. Foto plat dengan OCR (simulasi kamera ANPR) agar kendaraan Lunas / Bayar Nanti otomatis keluar & slot +1.',
         ),
         if (lastExitedPlate != null) ...[
           Container(
@@ -280,12 +291,28 @@ class _ExitPageState extends State<ExitPage>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Kamera Tracking Plat Keluar (OCR)',
+                'Kamera Tracking Plat Keluar (OCR · Simulasi Mesin)',
                 style: Theme.of(
                   context,
                 ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 6),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  'Auto-Lepas Slot saat OCR Foto (Lunas / Bayar Nanti)',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text(
+                  'Begitu plat terbaca kamera & status sudah lunas, langsung keluar tanpa klik tambahan.',
+                  style: TextStyle(fontSize: 12),
+                ),
+                value: autoExitOnOcr,
+                onChanged: busy
+                    ? null
+                    : (v) => setState(() => autoExitOnOcr = v),
+              ),
+              const SizedBox(height: 8),
               Wrap(
                 spacing: 10,
                 runSpacing: 10,
@@ -403,7 +430,7 @@ class _ExitPageState extends State<ExitPage>
                                         ? (payLater
                                               ? 'BAYAR NANTI AKTIF · SIAP KELUAR (FREE-FLOW)'
                                               : 'LUNAS · SIAP KELUAR (FREE-FLOW)')
-                                        : 'BELUM LUNAS · Selesaikan pembayaran di Kasir atau Bayar Manual.',
+                                        : 'BELUM LUNAS · Pembayaran tunai dilakukan di Kasir / Loket Dalam Gedung (bukan di pintu keluar).',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w800,
                                     ),
@@ -434,18 +461,14 @@ class _ExitPageState extends State<ExitPage>
                               runSpacing: 10,
                               children: [
                                 FilledButton.icon(
-                                  onPressed: () =>
-                                      setState(() => tab = _ExitTab.cashier),
-                                  icon: const Icon(Icons.point_of_sale_rounded),
-                                  label: const Text('Buka Kasir Tenant'),
-                                ),
-                                OutlinedButton.icon(
                                   onPressed: () => setState(() {
-                                    manualSessionId = matched['id'] as String?;
-                                    tab = _ExitTab.manual;
+                                    cashierSessionId = matched['id'] as String?;
+                                    tab = _ExitTab.cashier;
                                   }),
-                                  icon: const Icon(Icons.payments_outlined),
-                                  label: const Text('Bayar Tunai / Manual'),
+                                  icon: const Icon(Icons.point_of_sale_rounded),
+                                  label: const Text(
+                                    'Arahkan ke Kasir & Loket Dalam Gedung',
+                                  ),
                                 ),
                                 OutlinedButton.icon(
                                   key: const Key('exit-flag-unpaid'),
@@ -492,7 +515,7 @@ class _ExitPageState extends State<ExitPage>
                 const EmptyState(
                   title: 'Belum ada kendaraan siap keluar',
                   description:
-                      'Kendaraan yang sudah lunas via Dompet/Kasir atau mengaktifkan Bayar Nanti otomatis muncul di sini.',
+                      'Kendaraan yang sudah lunas via Dompet, Kasir/Loket Dalam Gedung, atau Bayar Nanti otomatis muncul di sini.',
                 )
               else
                 ...readyToExit.map((s) {
@@ -569,13 +592,8 @@ class _ExitPageState extends State<ExitPage>
             ),
             ButtonSegment(
               value: _ExitTab.cashier,
-              label: Text('Kasir'),
+              label: Text('Kasir & Loket'),
               icon: Icon(Icons.point_of_sale_rounded),
-            ),
-            ButtonSegment(
-              value: _ExitTab.manual,
-              label: Text('Bayar manual'),
-              icon: Icon(Icons.payments_outlined),
             ),
           ],
           selected: {tab},
@@ -585,14 +603,10 @@ class _ExitPageState extends State<ExitPage>
         Offstage(offstage: tab != _ExitTab.plate, child: plateContent),
         Offstage(
           offstage: tab != _ExitTab.cashier,
-          child: CashierCheckoutSection(args: widget.args),
-        ),
-        Offstage(
-          offstage: tab != _ExitTab.manual,
-          child: ManualPaymentPage(
-            key: ValueKey('checkout-${widget.requestId}-${manualSessionId ?? ''}'),
+          child: CashierCheckoutSection(
+            key: ValueKey('cashier-${widget.requestId}-${cashierSessionId ?? ''}'),
             args: widget.args,
-            initialSessionId: manualSessionId,
+            initialSessionId: cashierSessionId,
           ),
         ),
       ],
