@@ -632,6 +632,12 @@ class RemoteService extends ChangeNotifier {
     idempotent: true,
   );
 
+  Future<Json> flagUnpaidExit(String sessionId) => post(
+    '/api/officer/flag-unpaid-exit',
+    {'session_id': sessionId},
+    idempotent: true,
+  );
+
   Future<Json> simulateCustomerExit(String sessionId) async {
     final r = await post('/api/customer/simulate-exit', {
       'session_id': sessionId,

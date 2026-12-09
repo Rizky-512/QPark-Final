@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../common.dart';
 import '../remote_common.dart';
+import '../widgets/phone_otp_dialog.dart';
 import 'driver_page.dart';
 
 class AccountPage extends StatefulWidget {
@@ -265,65 +266,19 @@ class _AccountPageState extends State<AccountPage> {
                   trailing: OutlinedButton(
                     key: const Key('account-edit-phone'),
                     onPressed: () async {
-                      final ctrl = TextEditingController(
-                        text: service.customerPhone ?? '',
+                      final ok = await showPhoneOtpVerificationDialog(
+                        context,
+                        service,
+                        initialPhone: service.customerPhone,
                       );
-                      String? err;
-                      var saving = false;
-                      await showDialog<void>(
-                        context: context,
-                        builder: (dCtx) => StatefulBuilder(
-                          builder: (ctx, setD) => AlertDialog(
-                            title: const Text('Simpan Nomor HP Aktif'),
-                            content: TextField(
-                              controller: ctrl,
-                              keyboardType: TextInputType.phone,
-                              decoration: InputDecoration(
-                                labelText: 'Nomor HP',
-                                hintText: '081234567890',
-                                errorText: err,
-                              ),
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: saving
-                                    ? null
-                                    : () => Navigator.pop(dCtx),
-                                child: const Text('Batal'),
-                              ),
-                              FilledButton(
-                                onPressed: saving
-                                    ? null
-                                    : () async {
-                                        setD(() {
-                                          saving = true;
-                                          err = null;
-                                        });
-                                        try {
-                                          await service.saveCustomerPhone(
-                                            ctrl.text,
-                                          );
-                                          if (dCtx.mounted) {
-                                            Navigator.pop(dCtx);
-                                          }
-                                        } catch (e) {
-                                          if (dCtx.mounted) {
-                                            setD(() {
-                                              err = e.toString();
-                                              saving = false;
-                                            });
-                                          }
-                                        }
-                                      },
-                                child: Text(saving ? 'Menyimpan…' : 'Simpan'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                      ctrl.dispose();
+                      if (ok && context.mounted) {
+                        showMessage(
+                          context,
+                          'Nomor HP aktif berhasil diverifikasi via OTP.',
+                        );
+                      }
                     },
-                    child: Text(service.customerPhone == null ? 'Isi' : 'Ubah'),
+                    child: Text(service.customerPhone == null ? 'Verifikasi' : 'Ubah'),
                   ),
                 ),
               ],

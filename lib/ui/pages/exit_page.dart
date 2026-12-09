@@ -147,6 +147,52 @@ class _ExitPageState extends State<ExitPage>
     }
   }
 
+  Future<void> _flagUnpaidEscape(Json s) async {
+    final sid = s['id'] as String;
+    final plate = s['plate'] as String? ?? '';
+    if (completingId != null || busy) return;
+    if (!await confirm(
+      context,
+      title: 'Catat $plate keluar belum bayar & blokir nopol?',
+      body:
+          'Gunakan bila kendaraan nekat keluar tanpa membayar di jalur tanpa palang. Slot akan dilepas (+1), insiden tercatat di audit, dan nopol $plate otomatis DIBLOKIR di seluruh gerbang masuk QPark sampai tagihan dilunasi.',
+      action: 'Catat & Blokir Nopol',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      completingId = sid;
+      busy = true;
+    });
+    try {
+      await widget.args.service.flagUnpaidExit(sid);
+      if (mounted) {
+        setState(() {
+          lastExitedPlate = '$plate (DIBLOKIR · belum bayar)';
+          if (_norm(checkedPlate ?? '') == _norm(plate)) {
+            checkedPlate = null;
+            plateInput.clear();
+          }
+        });
+        showMessage(
+          context,
+          'Insiden dicatat: slot +1 dan nopol $plate otomatis DIBLOKIR pada kunjungan berikutnya.',
+          error: true,
+        );
+      }
+    } catch (e) {
+      if (mounted) remoteError(context, e);
+    } finally {
+      if (mounted) {
+        setState(() {
+          completingId = null;
+          busy = false;
+        });
+      }
+    }
+  }
+
   Future<void> _completeFreeFlowExit(Json s) async {
     final sid = s['id'] as String;
     final plate = s['plate'] as String? ?? '';
@@ -400,6 +446,22 @@ class _ExitPageState extends State<ExitPage>
                                   }),
                                   icon: const Icon(Icons.payments_outlined),
                                   label: const Text('Bayar Tunai / Manual'),
+                                ),
+                                OutlinedButton.icon(
+                                  key: const Key('exit-flag-unpaid'),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.danger,
+                                    side: const BorderSide(
+                                      color: AppColors.danger,
+                                    ),
+                                  ),
+                                  onPressed: busy || !service.online
+                                      ? null
+                                      : () => _flagUnpaidEscape(matched),
+                                  icon: const Icon(Icons.block_rounded),
+                                  label: const Text(
+                                    'Catat Keluar Belum Bayar & Blokir Nopol',
+                                  ),
                                 ),
                               ],
                             ),

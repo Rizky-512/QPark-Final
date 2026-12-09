@@ -22,28 +22,41 @@ def normalize_phone(raw):
 
 
 def overdue_postpaid_for_plate(db, norm_plate, now):
-    """Returns overdue (>24h unpaid) Bayar Nanti summary for a registered plate's owner."""
-    reg = db.execute('SELECT owner FROM vehicle_categories WHERE plate=? LIMIT 1', (norm_plate,)).fetchone()
-    if not reg:
-        return {'blocked': False, 'overdue_postpaid_count': 0, 'overdue_postpaid_amount': 0, 'overdue_due_at': None}
+    """Returns overdue (>24h unpaid) Bayar Nanti OR plate-level unpaid-exit blacklist status."""
+    blk_amt = 0
+    blk_reason = None
     try:
-        rows = db.execute(
-            '''SELECT amount, coalesce(due_at, created_at + ?) AS due_at
-               FROM postpaid_bills
-               WHERE owner=? AND status='UNPAID' AND coalesce(due_at, created_at + ?) <= ?''',
-            (POSTPAID_DUE_SECONDS, reg['owner'], POSTPAID_DUE_SECONDS, now),
-        ).fetchall()
+        brow = db.execute(
+            'SELECT amount, reason FROM blocked_plates WHERE plate=? AND cleared_at IS NULL',
+            (norm_plate,),
+        ).fetchone()
+        if brow:
+            blk_amt = int(brow['amount'])
+            blk_reason = brow['reason']
     except Exception:
+        pass
+    reg = db.execute('SELECT owner FROM vehicle_categories WHERE plate=? LIMIT 1', (norm_plate,)).fetchone()
+    rows = []
+    if reg:
+        try:
+            rows = db.execute(
+                '''SELECT amount, coalesce(due_at, created_at + ?) AS due_at
+                   FROM postpaid_bills
+                   WHERE owner=? AND status='UNPAID' AND coalesce(due_at, created_at + ?) <= ?''',
+                (POSTPAID_DUE_SECONDS, reg['owner'], POSTPAID_DUE_SECONDS, now),
+            ).fetchall()
+        except Exception:
+            rows = []
+    if not rows and blk_amt <= 0:
         return {'blocked': False, 'overdue_postpaid_count': 0, 'overdue_postpaid_amount': 0, 'overdue_due_at': None}
-    if not rows:
-        return {'blocked': False, 'overdue_postpaid_count': 0, 'overdue_postpaid_amount': 0, 'overdue_due_at': None}
-    total = sum(int(r['amount']) for r in rows)
-    earliest = min(float(r['due_at']) for r in rows)
+    total = max(sum(int(r['amount']) for r in rows), blk_amt)
+    earliest = min((float(r['due_at']) for r in rows), default=None)
     return {
         'blocked': True,
-        'overdue_postpaid_count': len(rows),
+        'overdue_postpaid_count': max(len(rows), 1 if blk_amt > 0 else 0),
         'overdue_postpaid_amount': total,
         'overdue_due_at': earliest,
+        'blocked_reason': blk_reason,
     }
 
 
@@ -89,6 +102,14 @@ def auto_debit_postpaid_on_topup(store, db, owner, now):
             ),
         )
         store.audit(db, 'POSTPAID_AUTO_DEBIT', bill['id'], owner, now, str(amt), location_id=bill['location_id'])
+    remaining_unpaid = db.execute(
+        "SELECT count(*) FROM postpaid_bills WHERE owner=? AND status='UNPAID'", (owner,)
+    ).fetchone()[0]
+    if remaining_unpaid == 0:
+        db.execute(
+            "UPDATE blocked_plates SET cleared_at=? WHERE cleared_at IS NULL AND plate IN (SELECT plate FROM vehicle_categories WHERE owner=?)",
+            (now, owner),
+        )
     return {'auto_debited_amount': debited_total, 'auto_debited_count': debited_count}
 
 
@@ -115,6 +136,16 @@ def migrate_v7(store, db):
         owner TEXT PRIMARY KEY,
         phone TEXT NOT NULL,
         updated_at REAL NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS blocked_plates (
+        plate TEXT PRIMARY KEY,
+        session_id TEXT,
+        location_id TEXT,
+        location_name TEXT,
+        amount INTEGER NOT NULL DEFAULT 0,
+        reason TEXT NOT NULL DEFAULT 'Keluar tanpa melunasi tagihan parkir (Free-Flow).',
+        created_at REAL NOT NULL,
+        cleared_at REAL
       );
     ''')
     pb_cols = {x['name'] for x in db.execute('PRAGMA table_info(postpaid_bills)')}
@@ -581,6 +612,14 @@ def retail_qr_dispatch(store, db, method, path, query, data, token, now, owner):
                     "UPDATE postpaid_bills SET status='PAID', paid_at=?, paid_method=? WHERE id=?",
                     (now, method_used, r['id']),
                 )
+            remaining_unpaid = db.execute(
+                "SELECT count(*) FROM postpaid_bills WHERE owner=? AND status='UNPAID'", (owner,)
+            ).fetchone()[0]
+            if remaining_unpaid == 0:
+                db.execute(
+                    "UPDATE blocked_plates SET cleared_at=? WHERE cleared_at IS NULL AND plate IN (SELECT plate FROM vehicle_categories WHERE owner=?)",
+                    (now, owner),
+                )
             store.audit(db, 'POSTPAID_SETTLED', owner, owner, now, f'{len(rows)}:{total}:{method_used}')
             return {'settled_count': len(rows), 'settled_amount': total, 'method': method_used}
 
@@ -642,6 +681,50 @@ def retail_qr_dispatch(store, db, method, path, query, data, token, now, owner):
             return {'session_id': sid, 'completed': True}
 
         res = store._operation(db, 'customer_simulate_exit', data, owner, now, do_simulate_exit)
+        return {**res, 'session': store._view(db, res['session_id'], now, include_qr=False), 'server_time': now}
+
+    if path == '/api/officer/flag-unpaid-exit' and method == 'POST':
+        from .store import uid
+        officer = store._officer_row(db, token, now)
+        actor = officer['id']
+
+        def do_flag_unpaid():
+            sid = data.get('session_id')
+            s = store._session(db, sid)
+            store._check_session_location(officer, s)
+            loc = get_location(db, s.get('location_id') or 'LOC-DEFAULT')
+            loc_name = loc['name'] if loc else (s.get('location_id') or 'QPark')
+            hours, due_amt = charge(max(0.0, now - s['entered_at']), s['hourly_rate'])
+            if s['state'] != 'COMPLETED':
+                db.execute("UPDATE authorizations SET state='CANCELLED' WHERE session_id=? AND state='ACTIVE'", (sid,))
+                db.execute("UPDATE sessions SET state='COMPLETED', exited_at=?, exited_by=? WHERE id=?", (now, actor, sid))
+            db.execute(
+                '''INSERT INTO blocked_plates(plate, session_id, location_id, location_name, amount, reason, created_at, cleared_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
+                   ON CONFLICT(plate) DO UPDATE SET
+                     session_id=excluded.session_id, location_id=excluded.location_id,
+                     location_name=excluded.location_name, amount=blocked_plates.amount+excluded.amount,
+                     reason=excluded.reason, created_at=excluded.created_at, cleared_at=NULL''',
+                (s['plate'], sid, s.get('location_id') or 'LOC-DEFAULT', loc_name, due_amt,
+                 'Keluar tanpa melunasi tagihan parkir (Free-Flow).', now),
+            )
+            reg = db.execute('SELECT owner FROM vehicle_categories WHERE plate=? LIMIT 1', (s['plate'],)).fetchone()
+            if reg:
+                inv_id = uid('INV')
+                db.execute(
+                    "INSERT INTO invoices(id,session_id,kind,amount,hours,duration,issued_at,expires_at,state,window_id,paid_at,payment_method,paid_by) VALUES(?,?,?,?,?,?,?,?,?,NULL,?,?,?)",
+                    (inv_id, sid, 'BASE', due_amt, hours, max(0.0, now - s['entered_at']), now, now, 'PAID', now, 'BAYAR_NANTI', actor),
+                )
+                db.execute(
+                    '''INSERT INTO postpaid_bills
+                       (id, owner, session_id, invoice_id, location_id, location_name, plate, amount, status, created_at, due_at, paid_at, paid_method)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'UNPAID', ?, ?, NULL, NULL)''',
+                    (uid('PBD'), reg['owner'], sid, inv_id, s.get('location_id') or 'LOC-DEFAULT', loc_name, s['plate'], due_amt, now, now),
+                )
+            store.audit(db, 'UNPAID_EXIT_FLAGGED', sid, actor, now, f"{s['plate']}:{due_amt}", location_id=s.get('location_id'))
+            return {'session_id': sid, 'flagged': True, 'blocked_plate': s['plate'], 'amount': due_amt}
+
+        res = store._operation(db, 'flag_unpaid_exit', data, actor, now, do_flag_unpaid)
         return {**res, 'session': store._view(db, res['session_id'], now, include_qr=False), 'server_time': now}
 
     return None

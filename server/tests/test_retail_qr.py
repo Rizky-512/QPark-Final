@@ -382,6 +382,35 @@ class RetailQrTest(unittest.TestCase):
         self.assertTrue(sim['completed'])
         self.assertEqual(sim['session']['state'], 'COMPLETED')
 
+    def test_flag_unpaid_exit_blocks_even_unregistered_plate_and_frees_slot(self):
+        # Unregistered vehicle enters and escapes unpaid (free-flow without barrier)
+        e = self.store.dispatch(
+            'POST', '/api/officer/entry',
+            {'plate': 'B9090ESC', 'vehicle_type': 'MOBIL', 'verified': True, 'image_source': 'manual', 'operation_key': 'esc-entry-01'},
+            token=self.petugas_e,
+        )
+        flagged = self.store.dispatch(
+            'POST', '/api/officer/flag-unpaid-exit',
+            {'session_id': e['session']['id'], 'operation_key': 'esc-flag-01'},
+            token=self.petugas_e,
+        )
+        self.assertTrue(flagged['flagged'])
+        self.assertEqual(flagged['blocked_plate'], 'B9090ESC')
+        self.assertEqual(flagged['session']['state'], 'COMPLETED')
+
+        # Lookup & re-entry are immediately blocked even though vehicle has no Google account
+        lookup = self.store.dispatch(
+            'GET', '/api/officer/vehicle-type?plate=B9090ESC', token=self.petugas_e, customer_key=''
+        )
+        self.assertTrue(lookup['blocked'])
+        with self.assertRaises(RuleError) as ctx_blk:
+            self.store.dispatch(
+                'POST', '/api/officer/entry',
+                {'plate': 'B9090ESC', 'vehicle_type': 'MOBIL', 'verified': True, 'image_source': 'manual', 'operation_key': 'esc-entry-02'},
+                token=self.petugas_e,
+            )
+        self.assertEqual(ctx_blk.exception.code, 'postpaid_overdue')
+
 
 if __name__ == '__main__':
     unittest.main()

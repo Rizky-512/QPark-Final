@@ -6,6 +6,7 @@ import '../../data/remote_repository.dart';
 import '../../config.dart';
 import '../common.dart';
 import '../remote_common.dart';
+import '../widgets/phone_otp_dialog.dart';
 import '../widgets/receipt_button.dart';
 import '../widgets/payment_confirmation.dart';
 
@@ -369,80 +370,15 @@ class _PaymentPageState extends State<PaymentPage> {
                           service.postpaidUnpaidCount >= 1
                       ? null
                       : () async {
-                          // Require active phone number before activating Bayar Nanti
+                          // Require OTP-verified active phone number before activating Bayar Nanti
                           if (service.customerIdentity != null &&
                               (service.customerPhone == null ||
                                   service.customerPhone!.isEmpty)) {
-                            final phoneCtrl = TextEditingController();
-                            String? phoneErr;
-                            var savingPhone = false;
-                            final saved = await showDialog<bool>(
-                              context: context,
-                              builder: (dCtx) => StatefulBuilder(
-                                builder: (ctx, setD) => AlertDialog(
-                                  title: const Text(
-                                    'Verifikasi Nomor HP Aktif',
-                                  ),
-                                  content: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Text(
-                                        'Untuk keamanan Bayar Nanti (maks. 1 tagihan, batas 1×24 jam), simpan nomor HP aktif Anda 1× terlebih dahulu.',
-                                      ),
-                                      const SizedBox(height: 12),
-                                      TextField(
-                                        key: const Key('paylater-phone-input'),
-                                        controller: phoneCtrl,
-                                        keyboardType: TextInputType.phone,
-                                        decoration: InputDecoration(
-                                          labelText: 'Nomor HP aktif',
-                                          hintText: '081234567890',
-                                          errorText: phoneErr,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: savingPhone
-                                          ? null
-                                          : () => Navigator.pop(dCtx, false),
-                                      child: const Text('Batal'),
-                                    ),
-                                    FilledButton(
-                                      onPressed: savingPhone
-                                          ? null
-                                          : () async {
-                                              setD(() {
-                                                savingPhone = true;
-                                                phoneErr = null;
-                                              });
-                                              try {
-                                                await service.saveCustomerPhone(
-                                                  phoneCtrl.text,
-                                                );
-                                                if (dCtx.mounted) {
-                                                  Navigator.pop(dCtx, true);
-                                                }
-                                              } catch (e) {
-                                                if (dCtx.mounted) {
-                                                  setD(() {
-                                                    phoneErr = e.toString();
-                                                    savingPhone = false;
-                                                  });
-                                                }
-                                              }
-                                            },
-                                      child: Text(
-                                        savingPhone ? 'Menyimpan…' : 'Simpan',
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                            final saved = await showPhoneOtpVerificationDialog(
+                              context,
+                              service,
                             );
-                            phoneCtrl.dispose();
-                            if (saved != true || !context.mounted) return;
+                            if (!saved || !context.mounted) return;
                           }
                           if (!await confirm(
                             context,

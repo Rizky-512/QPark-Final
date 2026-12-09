@@ -5,8 +5,13 @@ import '../../data/parking_forecast.dart';
 /// Dark telemetry & 3D technical visualization studio for QPark's real ML models
 /// (OLS Linear Regression + Logistic Regression). Pure presentation layer; zero math changes.
 class MlTechnicalStudio extends StatefulWidget {
-  const MlTechnicalStudio({super.key, required this.forecast});
+  const MlTechnicalStudio({
+    super.key,
+    required this.forecast,
+    this.locationName,
+  });
   final ParkingForecast forecast;
+  final String? locationName;
 
   @override
   State<MlTechnicalStudio> createState() => _MlTechnicalStudioState();
@@ -178,6 +183,9 @@ class _MlTechnicalStudioState extends State<MlTechnicalStudio> {
               _badge('OLS GRAM-SCHMIDT', _emerald),
               _badge('LOGISTIC GD · 800 EP', _cyan),
               _badge('N=${f.samples} SAMPLES', _violet),
+              if (widget.locationName != null &&
+                  widget.locationName!.isNotEmpty)
+                _badge('SCOPE: ${widget.locationName!.toUpperCase()}', _amber),
             ],
           ),
           const SizedBox(height: 12),
@@ -442,6 +450,36 @@ class _MlTechnicalStudioState extends State<MlTechnicalStudio> {
               ),
             ),
           ],
+
+          // 6. DATA PROVENANCE & MODEL SELECTION RATIONALE (Academic Transparency)
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: _border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'PROVENANCE & MODEL RATIONALE',
+                  style: _mono(10, color: _amber, weight: FontWeight.w800),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  '• Live Pipeline: Dilatih ulang otomatis dari riwayat lokasi aktif (termasuk transaksi live baru) dengan chronological split 60/20/20 anti-leakage. Data simulasi/seed hanya memvalidasi pipeline, bukan akurasi lapangan nyata.',
+                  style: _mono(9.8, color: _muted, weight: FontWeight.w500),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '• Alasan OLS + Logistic: Inferensi <50ms di klien tanpa GPU, bobot 11 fitur mudah diinterpretasi, dan stabil terhadap overfitting pada dataset ratusan–ribuan sampel. Gemini hanya menjelaskan hasil, tidak menghitung angka.',
+                  style: _mono(9.8, color: _muted, weight: FontWeight.w500),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );

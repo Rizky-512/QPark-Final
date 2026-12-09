@@ -23,16 +23,23 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
   int days = 7, generation = 0;
   DateTimeRange? custom;
   ParkingForecast? forecast;
+  String? _loadedLocationId;
   @override
   void initState() {
     super.initState();
+    _loadedLocationId = widget.args.service.activeLocationId;
     if (widget.active) load();
   }
 
   @override
   void didUpdateWidget(covariant AnalyticsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) load();
+    final currentLoc = widget.args.service.activeLocationId;
+    if ((widget.active && !oldWidget.active) ||
+        (widget.active && currentLoc != _loadedLocationId)) {
+      _loadedLocationId = currentLoc;
+      load();
+    }
   }
 
   DateTime get today {
@@ -66,9 +73,13 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       explaining = false;
     });
     try {
+      final locId = s.activeLocationId;
+      final locQuery = locId == null || locId.isEmpty
+          ? ''
+          : '&location_id=${Uri.encodeComponent(locId)}';
       final r = await s.repository.request(
         'GET',
-        '/api/admin/analytics?from=${date(start)}&to=${date(end)}',
+        '/api/admin/analytics?from=${date(start)}&to=${date(end)}$locQuery',
         token: token,
       );
       if (mounted && request == generation && token == s.token) {
@@ -339,7 +350,12 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
               ),
             ),
           const SizedBox(height: 16),
-          MlTechnicalStudio(forecast: f),
+          MlTechnicalStudio(
+            forecast: f,
+            locationName:
+                (data?['location_name'] as String?) ??
+                widget.args.service.staffLocationName,
+          ),
           const SizedBox(height: 12),
           ExpansionTile(
             key: const PageStorageKey('analytics-model-details'),
